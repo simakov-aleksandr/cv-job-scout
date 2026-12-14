@@ -1,0 +1,11 @@
+# 2026.12.2 fixes npm provenance and GitHub attestation checks in the Homebrew build on macOS:
+# https://github.com/jdx/mise/issues/16409
+min_version = "2026.12.2"
+
+[tools]
+node = "26"
+"github:mokevnin/easement" = "0.11.2"
+"npm:@sourcegraph/scip-python" = "0.6.8"
+betterleaks = "1.10.1"
+osv-scanner = "2.7.1"
+"github:agent-sh/agnix" = "0.66.1"
