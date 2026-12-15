@@ -1,0 +1,202 @@
+[
+  {
+    "id": "183cf3db914901",
+    "friendly_id": "183cf3db914901-chief-executive-officer-dil-mil",
+    "name": "Chief Executive Officer (Dil Mil)",
+    "url": "https://social-discovery-ventures.breezy.hr/p/183cf3db914901-chief-executive-officer-dil-mil",
+    "published_date": "2026-11-13T08:32:32.342Z",
+    "type": {
+      "id": "fullTime",
+      "name": "Full-Time"
+    },
+    "location": {
+      "id": "40c41dc9e5ab",
+      "country": {
+        "name": "United States",
+        "id": "US"
+      },
+      "state": {
+        "id": "CA",
+        "name": "California"
+      },
+      "city": "San-Francisco",
+      "primary": true,
+      "is_remote": true,
+      "remote_details": {
+        "value": "hybrid",
+        "label": "Hybrid (Some remote, some in person)"
+      },
+      "name": "San-Francisco, CA"
+    },
+    "department": "Product Management",
+    "salary": "",
+    "company": {
+      "name": "Social Discovery Group",
+      "logo_url": null,
+      "friendly_id": "social-discovery-ventures",
+      "isMultipleLocationsEnabled": true
+    },
+    "locations": [
+      {
+        "id": "40c41dc9e5ab",
+        "country": {
+          "name": "United States",
+          "id": "US"
+        },
+        "state": {
+          "id": "CA",
+          "name": "California"
+        },
+        "city": "San-Francisco",
+        "primary": true,
+        "is_remote": true,
+        "remote_details": {
+          "value": "hybrid",
+          "label": "Hybrid (Some remote, some in person)"
+        },
+        "name": "San-Francisco, CA"
+      }
+    ]
+  },
+  {
+    "id": "6f8c9a133e0e01",
+    "friendly_id": "6f8c9a133e0e01-lead-ml-engineer-llm-inference-nlp",
+    "name": "Lead ML Engineer - LLM Inference & NLP",
+    "url": "https://social-discovery-ventures.breezy.hr/p/6f8c9a133e0e01-lead-ml-engineer-llm-inference-nlp",
+    "published_date": "2026-10-20T09:33:19.952Z",
+    "type": {
+      "id": "fullTime",
+      "name": "Full-Time"
+    },
+    "location": {
+      "country": {
+        "name": "Serbia",
+        "id": "RS"
+      },
+      "primary": true,
+      "is_remote": false,
+      "name": "Serbia",
+      "id": "cf6145cc8577"
+    },
+    "department": "Machine Learning",
+    "salary": "",
+    "company": {
+      "name": "Social Discovery Group",
+      "logo_url": null,
+      "friendly_id": "social-discovery-ventures",
+      "isMultipleLocationsEnabled": true
+    },
+    "locations": [
+      {
+        "country": {
+          "name": "Serbia",
+          "id": "RS"
+        },
+        "primary": true,
+        "is_remote": false,
+        "name": "Serbia",
+        "id": "cf6145cc8577"
+      },
+      {
+        "country": {
+          "name": "Spain",
+          "id": "ES"
+        },
+        "primary": false,
+        "is_remote": false,
+        "name": "Spain",
+        "id": "669794b7feba"
+      }
+    ]
+  },
+  {
+    "id": "bbc1969297a801",
+    "friendly_id": "bbc1969297a801-senior-frontend-developer",
+    "name": "Senior Frontend Developer",
+    "url": "https://social-discovery-ventures.breezy.hr/p/bbc1969297a801-senior-frontend-developer",
+    "published_date": "2026-11-10T14:00:19.857Z",
+    "type": {
+      "id": "fullTime",
+      "name": "Full-Time"
+    },
+    "location": {
+      "country": {
+        "id": "worldwide",
+        "name": "Worldwide"
+      },
+      "primary": true,
+      "is_remote": true,
+      "remote_details": {
+        "value": "remote",
+        "label": "Fully remote, no location restrictions"
+      },
+      "name": "Worldwide"
+    },
+    "department": null,
+    "salary": "",
+    "company": {
+      "name": "Social Discovery Group",
+      "logo_url": null,
+      "friendly_id": "social-discovery-ventures",
+      "isMultipleLocationsEnabled": true
+    },
+    "locations": [
+      {
+        "country": {
+          "id": "worldwide",
+          "name": "Worldwide"
+        },
+        "primary": true,
+        "is_remote": true,
+        "remote_details": {
+          "value": "remote",
+          "label": "Fully remote, no location restrictions"
+        },
+        "name": "Worldwide",
+        "id": "dee05f3c1982"
+      },
+      {
+        "country": {
+          "name": "Serbia",
+          "id": "RS"
+        },
+        "primary": false,
+        "is_remote": true,
+        "remote_details": {
+          "value": "remote",
+          "label": "Fully remote, no location restrictions"
+        },
+        "name": "Serbia",
+        "id": "8f6432930d1e"
+      },
+      {
+        "country": {
+          "name": "Spain",
+          "id": "ES"
+        },
+        "primary": false,
+        "is_remote": true,
+        "remote_details": {
+          "value": "remote",
+          "label": "Fully remote, no location restrictions"
+        },
+        "name": "Spain",
+        "id": "0da48edaac9e"
+      },
+      {
+        "country": {
+          "name": "Georgia",
+          "id": "GE"
+        },
+        "primary": false,
+        "is_remote": true,
+        "remote_details": {
+          "value": "remote",
+          "label": "Fully remote, no location restrictions"
+        },
+        "name": "Georgia",
+        "id": "dcec77a36b7b"
+      }
+    ]
+  }
+]

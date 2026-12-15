@@ -1,0 +1,73 @@
+"""BambooHR careers site API, undocumented: the board's list, then a request per vacancy for its description and date."""
+
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+
+from cv_job_scout.models import Vacancy, WorkplaceType
+from cv_job_scout.sources.board_fields import place_name
+from cv_job_scout.sources.config import Board
+from cv_job_scout.sources.html_text import html_to_text, join_sections
+
+BOARD_URL = "https://{slug}.bamboohr.com/careers/list"
+# The vacancy's page. Its data is at <page>/detail.
+JOB_PAGE = "https://{slug}.bamboohr.com/careers/{id}"
+# `locationType`. No other values were seen on live boards.
+WORKPLACE_TYPES: dict[str, WorkplaceType] = {"0": "onsite", "1": "remote"}
+
+
+def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
+    response = http.get(BOARD_URL.format(slug=board.slug))
+    response.raise_for_status()
+    return [
+        normalize(board, opening, fetch_details(http, job_page(board, opening)))
+        for opening in response.json()["result"]
+    ]
+
+
+def fetch_details(http: httpx.Client, page: str) -> dict[str, Any]:
+    response = http.get(f"{page}/detail")
+    response.raise_for_status()
+    return response.json()["result"]["jobOpening"]
+
+
+def job_page(board: Board, opening: dict[str, Any]) -> str:
+    return JOB_PAGE.format(slug=board.slug, id=opening["id"])
+
+
+def normalize(
+    board: Board, opening: dict[str, Any], details: dict[str, Any]
+) -> Vacancy:
+    """A vacancy from its place in the list and the answer of its own request."""
+    description = html_to_text(details["description"] or "")
+    if not description:
+        raise ValueError(f"opening {opening['id']} without a description")
+    workplace_type = WORKPLACE_TYPES.get(opening.get("locationType") or "")
+    # A date without a time.
+    posted_on = details.get("datePosted")
+    # Free text, such as "55-70k".
+    pay = details.get("compensation")
+    return Vacancy(
+        key=f"{board.name}:{opening['id']}",
+        source=board.name,
+        url=job_page(board, opening),
+        company=board.company,
+        title=opening["jobOpeningName"].strip(),
+        location=location(opening.get("atsLocation") or {})
+        or location(opening.get("location") or {}),
+        is_remote=workplace_type == "remote" if workplace_type else None,
+        workplace_type=workplace_type,
+        published_at=datetime.fromisoformat(posted_on).replace(tzinfo=UTC)
+        if posted_on
+        else None,
+        text=join_sections([description, f"Compensation: {pay}" if pay else ""]),
+    )
+
+
+def location(place: dict[str, Any]) -> str | None:
+    return place_name(
+        place.get("city"),
+        place.get("state") or place.get("province"),
+        place.get("country"),
+    )

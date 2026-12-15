@@ -1,0 +1,28 @@
+[
+  {
+    "uuid": "40a18511-0ec0-4804-af51-846fd6b85e73",
+    "name": "Reconciliation Clerk ",
+    "department": {
+      "id": "22 Operations",
+      "label": "22 Operations"
+    },
+    "url": "https://ats.rippling.com/scentbird/jobs/40a18511-0ec0-4804-af51-846fd6b85e73",
+    "workLocation": {
+      "label": "Somerset, NJ",
+      "id": "Somerset, NJ"
+    }
+  },
+  {
+    "uuid": "22292490-c259-475c-82a8-f044a507e753",
+    "name": "Senior Product Manager, Payments Optimization ",
+    "department": {
+      "id": "07 Digital Product",
+      "label": "07 Digital Product"
+    },
+    "url": "https://ats.rippling.com/scentbird/jobs/22292490-c259-475c-82a8-f044a507e753",
+    "workLocation": {
+      "label": "Remote (Outside the US)",
+      "id": "Remote (Outside the US)"
+    }
+  }
+]

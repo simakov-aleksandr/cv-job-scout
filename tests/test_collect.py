@@ -6,7 +6,14 @@ from typing import Any
 import pytest
 
 from cv_job_scout.models import Salary
-from tests.conftest import EU_FULLSTACK, EU_PRODUCT, LINEAR_BOARD, NA_FULLSTACK, Scout
+from tests.conftest import (
+    EU_FULLSTACK,
+    EU_PRODUCT,
+    LINEAR_BOARD,
+    NA_FULLSTACK,
+    Scout,
+    Slow,
+)
 
 
 def test_listed_ashby_jobs_become_new_vacancies(scout: Scout) -> None:
@@ -128,6 +135,33 @@ def test_a_failed_board_does_not_stop_the_others(scout: Scout) -> None:
 
     assert len(scout.vacancies()) == 3
     assert result.failures == ["ashby:acme: unexpected answer: KeyError: 'jobs'"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # Sends nothing for longer than the board has.
+        Slow([b'{"jobs": []}'], pause=60),
+        # Never silent for long, but takes three seconds to send it all.
+        Slow([b'{"jobs": ', *[b" "] * 60, b"[]}"], pause=0.05),
+    ],
+    ids=["hanging", "trickling"],
+)
+def test_a_board_that_takes_too_long_fails_without_holding_up_the_run(
+    scout: Scout, answer: Slow
+) -> None:
+    (scout.folder / "cv-job-scout.toml").write_text(
+        "board_timeout = 0.3\n", encoding="utf-8"
+    )
+    add_to_board(scout, '[[board]]\nadapter = "ashby"\nslug = "acme"\ncompany = "A"\n')
+    scout.boards.answers[LINEAR_BOARD.replace("linear", "acme")] = answer
+    started = time.monotonic()
+
+    result = scout.run()
+
+    assert result.failures == ["ashby:acme: timed out"]
+    assert len(scout.vacancies()) == 3
+    assert time.monotonic() - started < 2
 
 
 def test_a_monthly_or_yearly_salary_and_an_html_description_are_read(

@@ -1,5 +1,6 @@
 import json
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -101,9 +102,31 @@ class FakeTelegram:
         return [payload["text"] for payload in self.payloads]
 
 
+@dataclass(frozen=True)
+class Slow:
+    """An answer whose server takes `pause` seconds before each of its `chunks`."""
+
+    chunks: list[bytes]
+    pause: float
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        patience = request.extensions["timeout"]["read"]
+
+        def body() -> Iterator[bytes]:
+            for chunk in self.chunks:
+                time.sleep(min(self.pause, patience))
+                if self.pause > patience:
+                    raise httpx.ReadTimeout("no answer", request=request)
+                yield chunk
+
+        return httpx.Response(200, content=body())
+
+
 @dataclass
 class FakeBoards:
-    """Recorded answers by request URL: a JSON body, an XML text, or an HTTP status to fail with. Others are a 404."""
+    """Recorded answers by request URL: a JSON body, an XML or HTML text, a Slow answer, or an HTTP status to fail with.
+    Others are a 404.
+    """
 
     answers: dict[str, Any] = field(default_factory=dict)
     telegram: FakeTelegram = field(default_factory=FakeTelegram)
@@ -118,6 +141,8 @@ class FakeBoards:
             recorded = self.answers.get(str(request.url), 404)
             if isinstance(recorded, int):
                 return httpx.Response(recorded)
+            if isinstance(recorded, Slow):
+                return recorded.answer(request)
             if isinstance(recorded, str):
                 return httpx.Response(200, text=recorded)
             return httpx.Response(200, json=recorded)

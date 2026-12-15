@@ -14,11 +14,16 @@ BoardAdapter = Literal[
     "recruitee",
     "teamtailor",
     "personio",
+    "rippling",
+    "freshteam",
+    "bamboohr",
+    "breezy",
+    "gem",
 ]
 
 
 class Board(BaseModel):
-    """One employer's board on an ATS, polled through the ATS's public API."""
+    """One employer's board on an ATS, polled through what the ATS publishes."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
