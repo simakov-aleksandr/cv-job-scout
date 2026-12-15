@@ -26,9 +26,18 @@ VacancyStatus = Literal[
 ]
 
 # Hard conditions, by their names in the candidate profile.
-HardCondition = Literal["max_age_days"]
+HardCondition = Literal[
+    "max_age_days",
+    "min_salary",
+    "title_stop_words",
+    "title_stop_stack",
+    "company_stop_words",
+    "workplace_types",
+]
 
 SalaryPeriod = Literal["month", "year"]
+
+WorkplaceType = Literal["remote", "hybrid", "onsite"]
 
 
 class Salary(BaseModel):

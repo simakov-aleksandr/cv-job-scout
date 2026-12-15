@@ -27,7 +27,29 @@
 # id = "requires_relocation"
 # description = "The role requires moving to another country."
 
-# Rules that drop a vacancy before any model sees it.
+# Rules that drop a vacancy before any model sees it. A rule left out is not checked.
 [hard_conditions]
 # Vacancies published more days ago than this are dropped.
 max_age_days = 14
+# The lowest salary you accept, per "month" or "year". The top of the vacancy's range is compared. A vacancy that
+# states no salary, or one in a currency without a rate below, is not dropped.
+# min_salary = 60000
+# currency = "EUR"
+# period = "year"
+# Converted salaries are raised by this share first, so that an outdated rate alone drops nothing.
+# currency_margin = 0.1
+# Whole words or phrases in the title, in any case. A space matches a hyphen too: "Forward-Deployed". "Lead" also drops "Senior/Lead": leave out what you accept.
+# title_stop_words = ["Intern", "Junior", "Forward Deployed"]
+# Stack in the title that drops a vacancy, unless the title names a wanted one too, as in "Java/React".
+# "Java" does not match "JavaScript", but "Go" matches "Go-to-Market": write "Go Developer" instead.
+# title_stop_stack = ["Java", "C++", "Go Developer"]
+# title_wanted_stack = ["TypeScript", "React", "Fullstack"]
+# Whole words or phrases in the company's name.
+# company_stop_words = ["Recruitment", "Staffing"]
+# The workplace types you accept: "remote", "hybrid", "onsite".
+# workplace_types = ["remote", "hybrid"]
+
+# How much of the currency above one unit of another is worth. Approximate rates are enough.
+# [currency_rates]
+# USD = 0.9
+# GBP = 1.15

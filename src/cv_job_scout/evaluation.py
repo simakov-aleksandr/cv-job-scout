@@ -107,13 +107,21 @@ class Evaluation:
 def system_prompt(workspace: Workspace, stage: Stage) -> str:
     """The stage's instructions, then the candidate profile and every resume in full (ADR 0004)."""
     profile = workspace.profile
-    candidate = profile.candidate.model_dump(exclude_defaults=True)
+    conditions = profile.hard_conditions
+    facts = profile.candidate.model_dump(exclude_defaults=True)
+    # Code checks these only where the source states them in a field. The models can judge them from the text.
+    if conditions.min_salary is not None:
+        facts["salary_floor"] = (
+            f"{conditions.min_salary:.10g} {conditions.currency} per {conditions.period}"
+        )
+    if conditions.workplace_types:
+        facts["accepted_workplace_types"] = conditions.workplace_types
     sections = [
         workspace.prompt(stage).strip(),
         "# Candidate profile",
         "\n".join(
             f"- {field.replace('_', ' ')}: {as_text(value)}"
-            for field, value in candidate.items()
+            for field, value in facts.items()
         ),
         "# Rejection reasons",
         "\n".join(
