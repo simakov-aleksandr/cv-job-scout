@@ -5,11 +5,31 @@ from collections.abc import Callable
 import httpx
 
 from cv_job_scout.models import Vacancy
-from cv_job_scout.sources import ashby
+from cv_job_scout.sources import (
+    ashby,
+    greenhouse,
+    lever,
+    personio,
+    recruitee,
+    teamtailor,
+    workable,
+)
 from cv_job_scout.sources.config import Board, BoardAdapter
 
 BOARD_ADAPTERS: dict[BoardAdapter, Callable[[httpx.Client, Board], list[Vacancy]]] = {
     "ashby": ashby.fetch,
+    "greenhouse": greenhouse.fetch,
+    "lever": lever.fetch,
+    "workable": workable.fetch,
+    "recruitee": recruitee.fetch,
+    "teamtailor": teamtailor.fetch,
+    "personio": personio.fetch,
+}
+# Boards that can be asked for one vacancy by its id, the last part of the vacancy's key.
+VACANCY_READERS: dict[BoardAdapter, Callable[[httpx.Client, Board, str], Vacancy]] = {
+    "greenhouse": greenhouse.fetch_vacancy,
+    "lever": lever.fetch_vacancy,
+    "workable": workable.fetch_vacancy,
 }
 
 
@@ -24,6 +44,23 @@ def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
     except (
         Exception
     ) as error:  # a broken board, whatever the cause, must not stop the run
+        raise SourceError(failure_reason(error)) from error
+
+
+def fetch_vacancy(http: httpx.Client, board: Board, vacancy_id: str) -> Vacancy | None:
+    """One vacancy of a board in VACANCY_READERS, with the key the board's listing gives it; None if it is closed.
+
+    Raises SourceError when the board could not be read.
+    """
+    read = VACANCY_READERS[board.adapter]
+    try:
+        return read(http, board, vacancy_id)
+    except Exception as error:
+        if (
+            isinstance(error, httpx.HTTPStatusError)
+            and error.response.status_code == httpx.codes.NOT_FOUND
+        ):
+            return None
         raise SourceError(failure_reason(error)) from error
 
 

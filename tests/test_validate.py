@@ -88,6 +88,14 @@ def test_validate_accepts_a_complete_workspace(
             "sources.toml: board.0.adapter: ",
         ),
         (
+            edit("sources.toml", "[[board]]", "[[board]]\neu = true"),
+            "sources.toml: board.0: eu is only for lever boards",
+        ),
+        (
+            edit("sources.toml", "[[board]]", '[[board]]\nfrequency = "weekly"'),
+            "sources.toml: board.0.frequency: ",
+        ),
+        (
             lambda folder: (folder / "cv-job-scout.toml").write_text("batch_size = 0"),
             "cv-job-scout.toml: batch_size: ",
         ),

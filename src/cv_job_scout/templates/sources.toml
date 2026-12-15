@@ -1,7 +1,26 @@
 # Where vacancies come from. One table per company board.
+#
+# adapter    the ATS the board is on
+# slug       the board's name there:
+#              ashby       jobs.ashbyhq.com/<slug>
+#              greenhouse  job-boards.greenhouse.io/<slug>, or job-boards.eu.greenhouse.io/<slug>
+#              lever       jobs.lever.co/<slug>, or jobs.eu.lever.co/<slug> with eu = true
+#              workable    apply.workable.com/<slug>
+#              recruitee   <slug>.recruitee.com, even when the careers site has its own domain
+#              teamtailor  the careers site's whole host, for example acme.teamtailor.com or careers.acme.com
+#              personio    <slug>.jobs.personio.de
+# company    the employer's name, as the digest shows it
+# frequency  "every_run" (default) or "daily": only the first run of the day reads the board
+# enabled    true (default) or false
 
-# The slug is the last part of the board's address: https://jobs.ashbyhq.com/<slug>
 # [[board]]
 # adapter = "ashby"
 # slug = "acme"
 # company = "Acme"
+
+# [[board]]
+# adapter = "lever"
+# slug = "acme"
+# company = "Acme"
+# eu = true
+# frequency = "daily"

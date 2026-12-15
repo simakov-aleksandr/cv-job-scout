@@ -15,6 +15,14 @@ components:
   # picks the adapter for a source
   adapters: { in: src/cv_job_scout/sources/adapters.py }
   ashby: { in: src/cv_job_scout/sources/ashby.py }
+  greenhouse: { in: src/cv_job_scout/sources/greenhouse.py }
+  lever: { in: src/cv_job_scout/sources/lever.py }
+  workable: { in: src/cv_job_scout/sources/workable.py }
+  recruitee: { in: src/cv_job_scout/sources/recruitee.py }
+  teamtailor: { in: src/cv_job_scout/sources/teamtailor.py }
+  personio: { in: src/cv_job_scout/sources/personio.py }
+  board_fields: { in: src/cv_job_scout/sources/board_fields.py }
+  xml_feed: { in: src/cv_job_scout/sources/xml_feed.py }
   html_text: { in: src/cv_job_scout/sources/html_text.py }
   source_config: { in: src/cv_job_scout/sources/config.py }
   workspace: { in: src/cv_job_scout/workspace.py }
@@ -27,7 +35,7 @@ rules:
   cli:
     may_depend_on: [pipeline, evaluator, telegram, workspace]
   pipeline:
-    may_depend_on: [evaluation, evaluator, hard_conditions, digest, telegram, store, adapters, workspace, models]
+    may_depend_on: [evaluation, evaluator, hard_conditions, digest, telegram, store, adapters, source_config, workspace, models]
     because: Python drives the run (ADR 0003), and only the pipeline knows the order of its steps.
   evaluation:
     may_depend_on: [evaluator, workspace, models, validation]
@@ -46,9 +54,25 @@ rules:
   store:
     may_depend_on: [models]
   adapters:
-    may_depend_on: [ashby, source_config, models]
+    may_depend_on: [ashby, greenhouse, lever, workable, recruitee, teamtailor, personio, source_config, models]
   ashby:
     may_depend_on: [html_text, source_config, models]
+  greenhouse:
+    may_depend_on: [html_text, source_config, models]
+  lever:
+    may_depend_on: [board_fields, html_text, source_config, models]
+  workable:
+    may_depend_on: [board_fields, html_text, source_config, models]
+  recruitee:
+    may_depend_on: [board_fields, html_text, source_config, models]
+  teamtailor:
+    may_depend_on: [board_fields, xml_feed, html_text, source_config, models]
+  personio:
+    may_depend_on: [board_fields, xml_feed, html_text, source_config, models]
+  board_fields:
+    may_depend_on: [models]
+  xml_feed:
+    may_depend_on: []
   html_text:
     may_depend_on: []
   source_config:

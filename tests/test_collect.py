@@ -1,8 +1,12 @@
+import time
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
+
 from cv_job_scout.models import Salary
-from tests.conftest import EU_FULLSTACK, EU_PRODUCT, NA_FULLSTACK, Scout
+from tests.conftest import EU_FULLSTACK, EU_PRODUCT, LINEAR_BOARD, NA_FULLSTACK, Scout
 
 
 def test_listed_ashby_jobs_become_new_vacancies(scout: Scout) -> None:
@@ -52,7 +56,7 @@ def test_a_vacancy_left_in_the_queue_is_checked_again_in_the_next_run(
     scout.run()
 
     scout.clock.current = datetime(2026, 10, 12, 20, 15, tzinfo=UTC)
-    scout.boards.answers["linear"] = {"jobs": []}
+    scout.boards.answers[LINEAR_BOARD] = {"jobs": []}
     scout.run()
 
     assert scout.statuses()[EU_FULLSTACK] == "filtered"
@@ -105,10 +109,10 @@ def test_a_failed_poll_is_not_a_first_poll(
     scout: Scout, ashby_linear: dict[str, Any]
 ) -> None:
     ashby_linear["jobs"][0]["publishedAt"] = None
-    scout.boards.answers["linear"] = 503
+    scout.boards.answers[LINEAR_BOARD] = 503
     assert scout.run().failures == ["ashby:linear: HTTP 503"]
 
-    scout.boards.answers["linear"] = ashby_linear
+    scout.boards.answers[LINEAR_BOARD] = ashby_linear
     scout.run()
 
     assert scout.statuses()[EU_FULLSTACK] == "baseline"
@@ -118,7 +122,7 @@ def test_a_failed_board_does_not_stop_the_others(scout: Scout) -> None:
     sources = scout.folder / "sources.toml"
     broken = '[[board]]\nadapter = "ashby"\nslug = "acme"\ncompany = "Acme"\n'
     sources.write_text(broken + sources.read_text(encoding="utf-8"), encoding="utf-8")
-    scout.boards.answers["acme"] = {"unexpected": True}
+    scout.boards.answers[LINEAR_BOARD.replace("linear", "acme")] = {"unexpected": True}
 
     result = scout.run()
 
@@ -153,3 +157,58 @@ def test_a_monthly_or_yearly_salary_and_an_html_description_are_read(
     assert stated.salary == Salary(min=90000, max=120000, currency="EUR", period="year")
     assert stated.text == "Build things\n- React"
     assert vacancies[NA_FULLSTACK].salary is None
+
+
+@pytest.fixture
+def new_york(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The candidate's clock is UTC-4."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("the time zone of a process cannot be changed on Windows")
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", "America/New_York")
+        time.tzset()
+        yield
+    time.tzset()
+
+
+def add_to_board(scout: Scout, line: str) -> None:
+    with (scout.folder / "sources.toml").open("a", encoding="utf-8") as file:
+        file.write(line)
+
+
+@pytest.mark.usefixtures("new_york")
+@pytest.mark.parametrize("first_answer", ["read", "failed"])
+def test_a_daily_board_is_polled_only_by_the_first_run_of_the_local_day(
+    scout: Scout, first_answer: str
+) -> None:
+    add_to_board(scout, 'frequency = "daily"\n')
+    if first_answer == "failed":
+        scout.boards.answers[LINEAR_BOARD] = 503
+    polls = []
+    for now in (
+        datetime(2026, 10, 9, 13, 0, tzinfo=UTC),  # 09:00 in New York
+        datetime(2026, 10, 10, 2, 0, tzinfo=UTC),  # 22:00, the next day in UTC
+        datetime(2026, 10, 10, 4, 30, tzinfo=UTC),  # 00:30 of the next day
+        datetime(2026, 10, 10, 13, 0, tzinfo=UTC),  # 09:00
+    ):
+        scout.clock.current = now
+        scout.run()
+        polls.append(len(scout.boards.requested))
+
+    assert polls == [1, 1, 2, 2]
+
+
+def test_a_board_is_polled_by_every_run_by_default(scout: Scout) -> None:
+    scout.run()
+    scout.run()
+
+    assert len(scout.boards.requested) == 2
+
+
+def test_a_disabled_board_is_not_polled(scout: Scout) -> None:
+    add_to_board(scout, "enabled = false\n")
+
+    assert scout.run().failures == []
+
+    assert scout.boards.requested == []
+    assert scout.vacancies() == {}

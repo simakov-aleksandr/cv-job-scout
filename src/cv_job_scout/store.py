@@ -100,6 +100,17 @@ class Store:
         ).fetchone()
         return row is not None
 
+    def polled_since(self, since: datetime) -> set[str]:
+        """The sources that runs started since then polled, with or without an error."""
+        rows = self._connection.execute(
+            """
+            SELECT DISTINCT source FROM run_sources JOIN runs ON runs.id = run_id
+            WHERE datetime(started_at) >= datetime(?)
+            """,
+            (since.isoformat(),),
+        )
+        return {row["source"] for row in rows}
+
     def vacancies(self) -> list[Vacancy]:
         """Every vacancy, in the order found."""
         return self._vacancies("TRUE")

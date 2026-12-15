@@ -1,7 +1,7 @@
 import pytest
 
 from cv_job_scout.cli import main
-from tests.conftest import SOURCES, Scout
+from tests.conftest import LINEAR_BOARD, SOURCES, Scout
 
 
 def run_command(scout: Scout, *options: str) -> int:
@@ -27,7 +27,7 @@ def test_run_prints_where_the_digest_is(
 def test_run_reports_what_failed_and_still_archives_the_digest(
     scout: Scout, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    scout.boards.answers["linear"] = 404
+    scout.boards.answers[LINEAR_BOARD] = 404
 
     assert run_command(scout, "--no-send") == 1
 
