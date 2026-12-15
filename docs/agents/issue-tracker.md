@@ -2,6 +2,12 @@
 
 Issues and specs for this repo live as markdown files in `.scratch/`.
 
+`.scratch/` is gitignored. Specs and agent tickets stay on the maintainer's machine, and decisions that outlive a ticket go to `GLOSSARY.md` and `docs/adr/`.
+
+## Outside contributors
+
+Bug reports and feature requests from other people arrive as GitHub Issues. Triage happens there. An accepted issue becomes a `.scratch/` ticket that links to the GitHub issue, and the GitHub issue is closed when the ticket reaches `done` or `wontfix`. Never ask an outside contributor to file a `.scratch/` ticket.
+
 ## Conventions
 
 - One feature per directory: `.scratch/<feature-slug>/`
