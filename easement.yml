@@ -26,6 +26,9 @@ components:
   bamboohr: { in: src/cv_job_scout/sources/bamboohr.py }
   breezy: { in: src/cv_job_scout/sources/breezy.py }
   gem: { in: src/cv_job_scout/sources/gem.py }
+  hn: { in: src/cv_job_scout/sources/hn.py }
+  remotive: { in: src/cv_job_scout/sources/remotive.py }
+  himalayas: { in: src/cv_job_scout/sources/himalayas.py }
   deadline: { in: src/cv_job_scout/sources/deadline.py }
   board_fields: { in: src/cv_job_scout/sources/board_fields.py }
   xml_feed: { in: src/cv_job_scout/sources/xml_feed.py }
@@ -60,7 +63,7 @@ rules:
   store:
     may_depend_on: [models]
   adapters:
-    may_depend_on: [ashby, greenhouse, lever, workable, recruitee, teamtailor, personio, rippling, freshteam, bamboohr, breezy, gem, deadline, source_config, models]
+    may_depend_on: [ashby, greenhouse, lever, workable, recruitee, teamtailor, personio, rippling, freshteam, bamboohr, breezy, gem, hn, remotive, himalayas, deadline, source_config, models]
   ashby:
     may_depend_on: [html_text, source_config, models]
   greenhouse:
@@ -84,6 +87,12 @@ rules:
   breezy:
     may_depend_on: [board_fields, html_text, source_config, models]
   gem:
+    may_depend_on: [board_fields, html_text, source_config, models]
+  hn:
+    may_depend_on: [html_text, source_config, models]
+  remotive:
+    may_depend_on: [html_text, source_config, models]
+  himalayas:
     may_depend_on: [board_fields, html_text, source_config, models]
   deadline:
     may_depend_on: []

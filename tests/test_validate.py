@@ -7,6 +7,7 @@ import pytest
 
 from cv_job_scout.cli import main
 from tests.conftest import Scout
+from tests.test_aggregators import HIMALAYAS, HN
 from tests.test_cli import run_command
 
 
@@ -94,6 +95,14 @@ def test_validate_accepts_a_complete_workspace(
         (
             edit("sources.toml", "[[board]]", '[[board]]\nfrequency = "weekly"'),
             "sources.toml: board.0.frequency: ",
+        ),
+        (
+            edit("sources.toml", "[[board]]", f"{HIMALAYAS * 2}[[board]]"),
+            "sources.toml: aggregator: listed more than once: himalayas",
+        ),
+        (
+            edit("sources.toml", "[[board]]", f"{HN}params.q = 'ai'\n[[board]]"),
+            "sources.toml: aggregator.0: hn takes no params",
         ),
         (
             lambda folder: (folder / "cv-job-scout.toml").write_text("batch_size = 0"),

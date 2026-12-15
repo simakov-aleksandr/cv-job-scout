@@ -15,7 +15,7 @@ from cv_job_scout.evaluator import EvaluationError, Evaluator, Stage
 from cv_job_scout.hard_conditions import failed_condition
 from cv_job_scout.models import Vacancy
 from cv_job_scout.sources import adapters
-from cv_job_scout.sources.config import Board
+from cv_job_scout.sources.config import Source, Sources
 from cv_job_scout.store import Store, open_store
 from cv_job_scout.telegram import TelegramBot, TelegramError
 from cv_job_scout.workspace import Workspace
@@ -70,24 +70,24 @@ def collect(
     Returns the sources that failed, each with the reason.
     """
     failures: list[str] = []
-    boards = due_boards(
-        workspace.sources.board, store.polled_since(start_of_local_day(now))
+    sources = due_sources(
+        workspace.sources, store.polled_since(start_of_local_day(now))
     )
     with ThreadPoolExecutor(CONCURRENT_POLLS) as pool:
         polls = [
-            pool.submit(adapters.fetch, http, board, workspace.settings.board_timeout)
-            for board in boards
+            pool.submit(adapters.fetch, http, source, workspace.settings.board_timeout)
+            for source in sources
         ]
-        for board, poll in zip(boards, polls, strict=True):
+        for source, poll in zip(sources, polls, strict=True):
             try:
                 listed = poll.result()
             except adapters.SourceError as error:
-                store.add_failed_poll(run_id, board.name, str(error))
-                failures.append(f"{board.name}: {error}")
+                store.add_failed_poll(run_id, source.name, str(error))
+                failures.append(f"{source.name}: {error}")
                 continue
-            if not store.was_polled(board.name):
+            if not store.was_polled(source.name):
                 listed = [baselined(vacancy) for vacancy in listed]
-            store.add_poll(run_id, board.name, listed, now)
+            store.add_poll(run_id, source.name, listed, now)
     # Vacancies left by earlier runs too: they have aged, and the candidate profile may have changed.
     for vacancy in [*store.awaiting_triage(), *store.awaiting_score()]:
         if condition := failed_condition(vacancy, workspace.profile, now):
@@ -95,14 +95,15 @@ def collect(
     return failures
 
 
-def due_boards(boards: list[Board], polled_today: set[str]) -> list[Board]:
-    """The enabled boards, without the daily ones an earlier run of the day has polled, even if the poll failed."""
-    return [
+def due_sources(sources: Sources, polled_today: set[str]) -> list[Source]:
+    """The enabled sources, without the daily ones an earlier run of the day has polled, even if the poll failed."""
+    boards = [
         board
-        for board in boards
+        for board in sources.board
         if board.enabled
         and not (board.frequency == "daily" and board.name in polled_today)
     ]
+    return [*boards, *(search for search in sources.aggregator if search.enabled)]
 
 
 def start_of_local_day(now: datetime) -> datetime:

@@ -2,7 +2,7 @@
 
 # Vacancies per model call.
 # batch_size = 10
-# Seconds to read one board. A board that takes longer is reported as failed and does not hold up the run.
+# Seconds to read one board or aggregator. One that takes longer is reported as failed and does not hold up the run.
 # board_timeout = 600
 
 # Models, as aliases or full ids that `claude --model` accepts.

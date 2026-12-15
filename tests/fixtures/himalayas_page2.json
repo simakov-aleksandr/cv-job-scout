@@ -1,0 +1,89 @@
+{
+ "comments": "21/08/2026: Cursor pagination is now available and is the preferred way to page through the feed. Pass the nextCursor value from each response back as ?cursor=. It is faster than offset and will never return the same job twice. The offset parameter is deprecated and will be removed in a future release. 13/03/2026: The API has been updated to include the companySlug field in the response.",
+ "updatedAt": 1791564539,
+ "offset": 20,
+ "limit": 20,
+ "totalCount": 596,
+ "jobs": [
+  {
+   "title": "Platform Engineer - Commercial Services Tools",
+   "excerpt": "Veeva Systems is a mission-driven organization and pioneer in industry cloud, helping life sciences companies bring therapies to patients faster.",
+   "companyName": "Veeva Systems",
+   "companySlug": "veeva-systems",
+   "companyLogo": "https://cdn-images.himalayas.app/yhhq3d6ff2ucnj3hxz954p7ryi6p",
+   "employmentType": "Full Time",
+   "minSalary": 14000000,
+   "maxSalary": 24000000,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Mid-level"
+   ],
+   "currency": "HUF",
+   "locationRestrictions": [
+    "Hungary"
+   ],
+   "timezoneRestrictions": [
+    1
+   ],
+   "categories": [
+    "Platform-Engineer",
+    "Backend-Engineer",
+    "Full-Stack-Engineer",
+    "Software-Engineer",
+    "Platform-Services-Engineer",
+    "Platform-Engineering",
+    "Cloud-Platform-Engineering",
+    "Engineering-Platform"
+   ],
+   "parentCategories": [
+    "Developer"
+   ],
+   "description": "<div>\n<a href=\"https://himalayas.app/companies/veeva-systems\">Veeva Systems</a> is a mission-driven organization and pioneer in industry cloud, helping life sciences companies bring therapies to patients faster. As one of the fastest-growing SaaS companies in history, we surpassed $3B in revenue in ",
+   "pubDate": 1791471803,
+   "expiryDate": 1796655803,
+   "applicationLink": "https://himalayas.app/companies/veeva-systems/jobs/platform-engineer-commercial-services-tools",
+   "guid": "https://himalayas.app/companies/veeva-systems/jobs/platform-engineer-commercial-services-tools"
+  },
+  {
+   "title": "Senior Technical Consultant - Quality Systems",
+   "excerpt": "Veeva Systems is a mission-driven organization and pioneer in industry cloud, helping life sciences companies bring therapies to patients faster.",
+   "companyName": "Veeva Systems",
+   "companySlug": "veeva-systems",
+   "companyLogo": "https://cdn-images.himalayas.app/yhhq3d6ff2ucnj3hxz954p7ryi6p",
+   "employmentType": "Full Time",
+   "minSalary": 18000000,
+   "maxSalary": 33000000,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Senior"
+   ],
+   "currency": "HUF",
+   "locationRestrictions": [
+    "Hungary"
+   ],
+   "timezoneRestrictions": [
+    1
+   ],
+   "categories": [
+    "Quality-Consultant",
+    "Technical-Consultant",
+    "Implementation-Consultant",
+    "Business-Consultant",
+    "Quality-Systems-Auditor",
+    "Senior-Technical-Consultant",
+    "Senior-Staff-Technical-Consultant",
+    "Quality-Systems-Engineer",
+    "Quality-Systems-Specialist"
+   ],
+   "parentCategories": [
+    "Customer Service",
+    "Finance"
+   ],
+   "description": "<div>\n<a href=\"https://himalayas.app/companies/veeva-systems\">Veeva Systems</a> is a mission-driven organization and pioneer in industry cloud, helping life sciences companies bring therapies to patients faster. As one of the fastest-growing SaaS companies in history, we surpassed $3B in revenue in ",
+   "pubDate": 1791450786,
+   "expiryDate": 1796634785,
+   "applicationLink": "https://himalayas.app/companies/veeva-systems/jobs/senior-technical-consultant-quality-systems",
+   "guid": "https://himalayas.app/companies/veeva-systems/jobs/senior-technical-consultant-quality-systems"
+  }
+ ]
+}

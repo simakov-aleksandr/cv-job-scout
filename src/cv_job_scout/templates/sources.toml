@@ -1,4 +1,6 @@
-# Where vacancies come from. One table per company board.
+# Where vacancies come from: company boards and aggregators.
+
+# One [[board]] table per company board.
 #
 # adapter    the ATS the board is on
 # slug       the board's name there:
@@ -29,3 +31,30 @@
 # company = "Acme"
 # eu = true
 # frequency = "daily"
+
+# Aggregators list vacancies of many employers. One [[aggregator]] table per search.
+#
+# adapter  hn         the newest "Ask HN: Who is hiring?" thread, takes no params
+#          remotive   remotive.com
+#          himalayas  himalayas.app, the first 60 vacancies of the search
+# label    tells apart several searches of one aggregator, for example "ai"
+# params   what to search for, as query parameters of the aggregator's API:
+#            remotive   github.com/remotive-com/remote-jobs-api
+#            himalayas  himalayas.app/api
+# enabled  true (default) or false
+
+[[aggregator]]
+adapter = "hn"
+
+[[aggregator]]
+adapter = "remotive"
+params = { category = "software-dev" }
+
+[[aggregator]]
+adapter = "himalayas"
+params = { q = "software engineer", sort = "recent" }
+
+# [[aggregator]]
+# adapter = "himalayas"
+# label = "ai"
+# params = { q = "ai engineer", sort = "recent" }

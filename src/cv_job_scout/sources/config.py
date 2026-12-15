@@ -21,6 +21,8 @@ BoardAdapter = Literal[
     "gem",
 ]
 
+AggregatorAdapter = Literal["hn", "remotive", "himalayas"]
+
 
 class Board(BaseModel):
     """One employer's board on an ATS, polled through what the ATS publishes."""
@@ -47,14 +49,43 @@ class Board(BaseModel):
         return self
 
 
+class Aggregator(BaseModel):
+    """A search of a site that lists many employers' vacancies. Each vacancy names its own company."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    adapter: AggregatorAdapter
+    # Tells apart several searches of one aggregator.
+    label: str | None = Field(default=None, min_length=1)
+    # Query parameters of the search, as the aggregator's API names them.
+    params: dict[str, str | int | bool] = {}
+    enabled: bool = True
+
+    @property
+    def name(self) -> str:
+        return f"{self.adapter}:{self.label}" if self.label else self.adapter
+
+    @model_validator(mode="after")
+    def hn_has_nothing_to_search(self) -> Self:
+        if self.params and self.adapter == "hn":
+            raise ValueError("hn takes no params: it reads the whole thread")
+        return self
+
+
+type Source = Board | Aggregator
+
+
 class Sources(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    # Named after its TOML table: [[board]].
+    # Named after their TOML tables: [[board]], [[aggregator]].
     board: list[Board] = []
+    aggregator: list[Aggregator] = []
 
-    @field_validator("board")
+    @field_validator("board", "aggregator")
     @classmethod
-    def each_board_is_listed_once(cls, boards: list[Board]) -> list[Board]:
-        check_listed_once([board.name for board in boards])
-        return boards
+    def each_source_is_listed_once[T: (Board, Aggregator)](
+        cls, sources: list[T]
+    ) -> list[T]:
+        check_listed_once([source.name for source in sources])
+        return sources

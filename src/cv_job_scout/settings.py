@@ -25,7 +25,7 @@ class Settings(BaseModel):
 
     # Vacancies per model call.
     batch_size: int = Field(default=10, gt=0)
-    # Seconds to read one board, with all the requests it takes. Some boards need a request per vacancy.
+    # Seconds to read one board or aggregator, with all the requests it takes. Some boards need a request per vacancy.
     board_timeout: float = Field(default=600, gt=0, allow_inf_nan=False)
     models: ModelSettings = ModelSettings()
     digest: DigestSettings = DigestSettings()
