@@ -651,6 +651,18 @@ def test_bamboohr_board(scout: Scout) -> None:
     assert qa.salary is None
 
 
+def test_a_bamboohr_vacancy_marked_remote_is_remote_whatever_its_location_type(
+    scout: Scout,
+) -> None:
+    board = recorded("bamboohr_readymag.json")
+    board["result"][0] |= {"isRemote": True, "locationType": "0"}
+    pages = {READYMAG_QA: recorded("bamboohr_readymag_82.json")}
+
+    [vacancy] = collect(scout, READYMAG, READYMAG_LIST, board, pages).values()
+
+    assert vacancy.is_remote is True
+
+
 @pytest.mark.parametrize(
     ("location_type", "is_remote", "workplace_type"),
     [("0", False, "onsite"), ("2", None, None)],

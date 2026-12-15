@@ -2,6 +2,9 @@
 
 A client's own timeout limits each wait for the next bytes, so a server that keeps sending a little, or a board with
 hundreds of slow pages, never reaches it.
+
+The clock is checked before each request and on each piece of a body. A server that trickles the headers of its answer
+is stopped only by the client's own timeout.
 """
 
 import time

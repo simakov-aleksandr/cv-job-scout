@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 
 from cv_job_scout.models import Vacancy, WorkplaceType
-from cv_job_scout.sources.board_fields import place_name
+from cv_job_scout.sources.board_fields import place_name, required_description
 from cv_job_scout.sources.config import Board
 from cv_job_scout.sources.html_text import html_to_text, join_sections
 
@@ -40,10 +40,14 @@ def normalize(
     board: Board, opening: dict[str, Any], details: dict[str, Any]
 ) -> Vacancy:
     """A vacancy from its place in the list and the answer of its own request."""
-    description = html_to_text(details["description"] or "")
-    if not description:
-        raise ValueError(f"opening {opening['id']} without a description")
+    description = required_description(
+        html_to_text(details["description"] or ""), opening["id"]
+    )
     workplace_type = WORKPLACE_TYPES.get(opening.get("locationType") or "")
+    # Null on most boards, which tell remote work by `locationType` alone.
+    is_remote = opening.get("isRemote")
+    if is_remote is None and workplace_type:
+        is_remote = workplace_type == "remote"
     # A date without a time.
     posted_on = details.get("datePosted")
     # Free text, such as "55-70k".
@@ -56,7 +60,7 @@ def normalize(
         title=opening["jobOpeningName"].strip(),
         location=location(opening.get("atsLocation") or {})
         or location(opening.get("location") or {}),
-        is_remote=workplace_type == "remote" if workplace_type else None,
+        is_remote=is_remote,
         workplace_type=workplace_type,
         published_at=datetime.fromisoformat(posted_on).replace(tzinfo=UTC)
         if posted_on

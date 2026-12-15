@@ -5,7 +5,12 @@ from typing import Any
 import httpx
 
 from cv_job_scout.models import Salary, SalaryPeriod, Vacancy
-from cv_job_scout.sources.board_fields import place_names, stated_salary
+from cv_job_scout.sources.board_fields import (
+    place_names,
+    remote_among,
+    required_description,
+    stated_salary,
+)
 from cv_job_scout.sources.config import Board
 from cv_job_scout.sources.html_text import html_to_text, join_sections
 
@@ -42,17 +47,14 @@ def normalize(
     text = join_sections(
         html_to_text(part or "") for part in details["description"].values()
     )
-    if not text:
-        raise ValueError(f"job {job['uuid']} without a description")
     places = [
         label
         for listing in listings
         if (label := ((listing.get("workLocation") or {}).get("label") or "").strip())
     ]
-    on_site = [place for place in places if "remote" not in place.lower()]
-    # Only a place that says Remote tells of remote work. With others beside it, the candidate chooses.
-    is_remote = len(on_site) < len(places)
-    remote_type = "remote, onsite" if on_site else "remote"
+    is_remote, workplace_type = remote_among(
+        ["remote" in place.lower() for place in places]
+    )
     return Vacancy(
         key=f"{board.name}:{job['uuid']}",
         source=board.name,
@@ -60,10 +62,10 @@ def normalize(
         company=board.company,
         title=job["name"].strip(),
         location=place_names(places),
-        is_remote=True if is_remote else None,
-        workplace_type=remote_type if is_remote else None,
+        is_remote=is_remote,
+        workplace_type=workplace_type,
         published_at=details.get("createdOn"),
-        text=text,
+        text=required_description(text, job["uuid"]),
         salary=salary(details.get("payRangeDetails") or []),
     )
 

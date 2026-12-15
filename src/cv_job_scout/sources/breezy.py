@@ -10,7 +10,11 @@ from typing import Any
 import httpx
 
 from cv_job_scout.models import Salary, SalaryPeriod, Vacancy, WorkplaceType
-from cv_job_scout.sources.board_fields import place_names, stated_salary
+from cv_job_scout.sources.board_fields import (
+    place_names,
+    required_description,
+    stated_salary,
+)
 from cv_job_scout.sources.config import Board
 from cv_job_scout.sources.html_text import (
     html_to_text,
@@ -24,7 +28,7 @@ LD_JSON = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 # `remote_details.value` of a place marked remote, which hybrid places are too.
-REMOTE_KINDS: dict[str, WorkplaceType] = {
+REMOTE_TYPES: dict[str, WorkplaceType] = {
     "remote": "remote",
     "remote-location": "remote",
     "hybrid": "hybrid",
@@ -49,17 +53,21 @@ def fetch_page(http: httpx.Client, url: str) -> str:
 def normalize(board: Board, job: dict[str, Any], page: str) -> Vacancy:
     """A vacancy from its place in the list and its page."""
     posting = job_posting(page)
-    description = (
+    description = required_description(
         html_to_text(posting.get("description") or "")
         if posting
-        else text_of_class(page, "description")
+        else text_of_class(page, "description"),
+        job["id"],
     )
-    if not description:
-        raise ValueError(f"job {job['id']} without a description")
     places = job.get("locations") or [job.get("location") or {}]
-    kinds = [workplace_type(place) for place in places]
-    # With a place of an unknown kind there is no telling what the vacancy does not offer.
-    all_known = None not in kinds
+    types = [workplace_type(place) for place in places]
+    is_remote = True if "remote" in types else None
+    offered = None
+    # With a place of an unknown type there is no telling what else the vacancy offers.
+    if None not in types:
+        is_remote = "remote" in types
+        # Places of different types: the candidate chooses.
+        offered = ", ".join(dict.fromkeys(filter(None, types)))
     # For example "$45,000 / year".
     pay = job.get("salary")
     return Vacancy(
@@ -69,9 +77,8 @@ def normalize(board: Board, job: dict[str, Any], page: str) -> Vacancy:
         company=board.company,
         title=job["name"].strip(),
         location=location(places),
-        is_remote=True if "remote" in kinds else False if all_known else None,
-        # Places of different kinds: the candidate chooses.
-        workplace_type=place_kinds(kinds) if all_known else None,
+        is_remote=is_remote,
+        workplace_type=offered,
         published_at=job.get("published_date"),
         text=join_sections([description, f"Salary: {pay}" if pay else ""]),
         salary=salary((posting or {}).get("baseSalary") or {}),
@@ -89,11 +96,7 @@ def job_posting(page: str) -> dict[str, Any] | None:
 def workplace_type(place: dict[str, Any]) -> WorkplaceType | None:
     if not place.get("is_remote"):
         return "onsite"
-    return REMOTE_KINDS.get((place.get("remote_details") or {}).get("value") or "")
-
-
-def place_kinds(kinds: list[WorkplaceType | None]) -> str:
-    return ", ".join(dict.fromkeys(kind for kind in kinds if kind))
+    return REMOTE_TYPES.get((place.get("remote_details") or {}).get("value") or "")
 
 
 def location(places: list[dict[str, Any]]) -> str | None:

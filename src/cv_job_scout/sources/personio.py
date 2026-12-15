@@ -8,7 +8,7 @@ from xml.etree.ElementTree import Element
 import httpx
 
 from cv_job_scout.models import Salary, SalaryPeriod, Vacancy
-from cv_job_scout.sources.board_fields import place_names, stated_salary
+from cv_job_scout.sources.board_fields import place_names, remote_among, stated_salary
 from cv_job_scout.sources.config import Board
 from cv_job_scout.sources.html_text import html_to_text, join_sections
 from cv_job_scout.sources.xml_feed import child_text, parse_feed, required_text
@@ -35,10 +35,9 @@ def normalize(board: Board, position: Element) -> Vacancy:
         )
         if (office := (element.text or "").strip())
     ]
-    on_site = [office for office in offices if office.lower() != "remote"]
-    is_remote = len(on_site) < len(offices)
-    # Offices beside the "Remote" one: the candidate chooses.
-    remote_type = "remote, onsite" if on_site else "remote"
+    is_remote, workplace_type = remote_among(
+        [office.lower() == "remote" for office in offices]
+    )
     return Vacancy(
         key=f"{board.name}:{position_id}",
         source=board.name,
@@ -46,8 +45,8 @@ def normalize(board: Board, position: Element) -> Vacancy:
         company=board.company,
         title=required_text(position, "name"),
         location=place_names(offices),
-        is_remote=True if is_remote else None,
-        workplace_type=remote_type if is_remote else None,
+        is_remote=is_remote,
+        workplace_type=workplace_type,
         published_at=child_text(position, "createdAt") or None,
         text=join_sections(
             section(description)
