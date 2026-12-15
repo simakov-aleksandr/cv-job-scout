@@ -21,6 +21,10 @@ EU_FULLSTACK = "ashby:linear:d3bc1ced-3ce4-4086-a050-555055dbb1ff"
 NA_FULLSTACK = "ashby:linear:cd5ae036-0223-427a-b038-ba16ef9dcb32"
 EU_PRODUCT = "ashby:linear:069c4628-88d7-4e4d-b393-c996fc7f3076"
 
+LINEAR_BOARD = (
+    "https://api.ashbyhq.com/posting-api/job-board/linear?includeCompensation=true"
+)
+
 BOT_TOKEN = "123:abc"  # noqa: S105 - not a real token
 ENV = f"TELEGRAM_BOT_TOKEN={BOT_TOKEN}\nTELEGRAM_CHAT_ID=42\n"
 
@@ -99,19 +103,23 @@ class FakeTelegram:
 
 @dataclass
 class FakeBoards:
-    """Recorded answers of the Ashby API by board slug: a JSON body, or an HTTP status to fail with."""
+    """Recorded answers by request URL: a JSON body, an XML text, or an HTTP status to fail with. Others are a 404."""
 
     answers: dict[str, Any] = field(default_factory=dict)
     telegram: FakeTelegram = field(default_factory=FakeTelegram)
+    # The URLs requested so far.
+    requested: list[str] = field(default_factory=list)
 
     def client(self) -> httpx.Client:
         def answer(request: httpx.Request) -> httpx.Response:
             if request.url.host == "api.telegram.org":
                 return self.telegram.answer(request)
-            assert request.url.host == "api.ashbyhq.com"
-            recorded = self.answers.get(request.url.path.rsplit("/", 1)[-1], 404)
+            self.requested.append(str(request.url))
+            recorded = self.answers.get(str(request.url), 404)
             if isinstance(recorded, int):
                 return httpx.Response(recorded)
+            if isinstance(recorded, str):
+                return httpx.Response(200, text=recorded)
             return httpx.Response(200, json=recorded)
 
         return httpx.Client(transport=httpx.MockTransport(answer))
@@ -242,5 +250,8 @@ def workspace_folder(tmp_path: Path) -> Path:
 @pytest.fixture
 def scout(workspace_folder: Path, ashby_linear: dict[str, Any]) -> Scout:
     return Scout(
-        workspace_folder, FakeBoards({"linear": ashby_linear}), FakeEvaluator(), Clock()
+        workspace_folder,
+        FakeBoards({LINEAR_BOARD: ashby_linear}),
+        FakeEvaluator(),
+        Clock(),
     )

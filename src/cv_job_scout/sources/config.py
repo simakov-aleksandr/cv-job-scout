@@ -1,12 +1,20 @@
 """Sources the candidate picked, the workspace's `sources.toml`."""
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cv_job_scout.validation import check_listed_once
 
-BoardAdapter = Literal["ashby"]
+BoardAdapter = Literal[
+    "ashby",
+    "greenhouse",
+    "lever",
+    "workable",
+    "recruitee",
+    "teamtailor",
+    "personio",
+]
 
 
 class Board(BaseModel):
@@ -17,10 +25,21 @@ class Board(BaseModel):
     adapter: BoardAdapter
     slug: str = Field(min_length=1)
     company: str = Field(min_length=1)
+    # The board is on Lever's EU instance.
+    eu: bool = False
+    # daily: only the first run of the local day polls the board.
+    frequency: Literal["every_run", "daily"] = "every_run"
+    enabled: bool = True
 
     @property
     def name(self) -> str:
         return f"{self.adapter}:{self.slug}"
+
+    @model_validator(mode="after")
+    def only_lever_has_an_eu_instance(self) -> Self:
+        if self.eu and self.adapter != "lever":
+            raise ValueError("eu is only for lever boards")
+        return self
 
 
 class Sources(BaseModel):

@@ -1,6 +1,7 @@
 """Plain text out of the HTML that vacancy descriptions come in."""
 
 import re
+from collections.abc import Iterable
 from html.parser import HTMLParser
 
 BLOCK_TAGS = {
@@ -60,3 +61,10 @@ def html_to_text(html: str) -> str:
         for line in "".join(collector.parts).splitlines()
     )
     return "\n".join(line for line in lines if line and line != "-")
+
+
+def join_sections(sections: Iterable[str]) -> str:
+    """The sections in order, a blank line between them, without the empty ones."""
+    return "\n\n".join(
+        stripped for section in sections if (stripped := section.strip())
+    )

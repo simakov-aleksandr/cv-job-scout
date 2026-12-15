@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time
 from itertools import batched
 from pathlib import Path
 
@@ -15,6 +15,7 @@ from cv_job_scout.evaluator import EvaluationError, Evaluator, Stage
 from cv_job_scout.hard_conditions import failed_condition
 from cv_job_scout.models import Vacancy
 from cv_job_scout.sources import adapters
+from cv_job_scout.sources.config import Board
 from cv_job_scout.store import Store, open_store
 from cv_job_scout.telegram import TelegramBot, TelegramError
 from cv_job_scout.workspace import Workspace
@@ -69,7 +70,9 @@ def collect(
     Returns the sources that failed, each with the reason.
     """
     failures: list[str] = []
-    boards = workspace.sources.board
+    boards = due_boards(
+        workspace.sources.board, store.polled_since(start_of_local_day(now))
+    )
     with ThreadPoolExecutor(CONCURRENT_POLLS) as pool:
         polls = [pool.submit(adapters.fetch, http, board) for board in boards]
         for board, poll in zip(boards, polls, strict=True):
@@ -87,6 +90,20 @@ def collect(
         if condition := failed_condition(vacancy, workspace.profile, now):
             store.set_filtered(vacancy.key, condition)
     return failures
+
+
+def due_boards(boards: list[Board], polled_today: set[str]) -> list[Board]:
+    """The enabled boards, without the daily ones an earlier run of the day has polled, even if the poll failed."""
+    return [
+        board
+        for board in boards
+        if board.enabled
+        and not (board.frequency == "daily" and board.name in polled_today)
+    ]
+
+
+def start_of_local_day(now: datetime) -> datetime:
+    return datetime.combine(now.astimezone().date(), time()).astimezone()
 
 
 def baselined(vacancy: Vacancy) -> Vacancy:

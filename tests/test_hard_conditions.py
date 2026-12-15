@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import Scout
+from tests.conftest import LINEAR_BOARD, Scout
 
 SALARY_FLOOR = """
 min_salary = 3000
@@ -23,7 +23,7 @@ def outcome(scout: Scout, conditions: str, **job: object) -> str | None:
     with profile.open("a", encoding="utf-8") as file:
         # The profile ends with its [hard_conditions].
         file.write(conditions)
-    board: dict[str, Any] = scout.boards.answers["linear"]
+    board: dict[str, Any] = scout.boards.answers[LINEAR_BOARD]
     board["jobs"] = [board["jobs"][0] | job]
 
     assert scout.run().failures == []
