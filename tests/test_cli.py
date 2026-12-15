@@ -36,13 +36,23 @@ def test_run_reports_what_failed_and_still_archives_the_digest(
     assert len(list((scout.folder / "digests").iterdir())) == 1
 
 
-def test_run_without_no_send_refuses_before_doing_anything(
+def test_run_without_telegram_secrets_refuses_before_doing_anything(
     scout: Scout, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    (scout.folder / ".env").unlink()
+
     assert run_command(scout) == 2
 
-    assert "--no-send" in capsys.readouterr().err
+    assert "missing TELEGRAM_BOT_TOKEN" in capsys.readouterr().err
     assert not (scout.folder / "data").exists()
+
+
+def test_run_with_no_send_needs_no_telegram_secrets(scout: Scout) -> None:
+    (scout.folder / ".env").unlink()
+
+    assert run_command(scout, "--no-send") == 0
+
+    assert scout.telegram.payloads == []
 
 
 def test_run_finds_the_workspace_in_the_current_folder(

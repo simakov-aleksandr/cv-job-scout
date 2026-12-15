@@ -21,6 +21,9 @@ EU_FULLSTACK = "ashby:linear:d3bc1ced-3ce4-4086-a050-555055dbb1ff"
 NA_FULLSTACK = "ashby:linear:cd5ae036-0223-427a-b038-ba16ef9dcb32"
 EU_PRODUCT = "ashby:linear:069c4628-88d7-4e4d-b393-c996fc7f3076"
 
+BOT_TOKEN = "123:abc"  # noqa: S105 - not a real token
+ENV = f"TELEGRAM_BOT_TOKEN={BOT_TOKEN}\nTELEGRAM_CHAT_ID=42\n"
+
 PROFILE = """
 [candidate]
 level = ["Senior"]
@@ -69,13 +72,42 @@ class Clock:
 
 
 @dataclass
+class FakeTelegram:
+    """Records the payloads sent to the bot's chat.
+
+    `error` is a description to refuse messages with, once `accepted` of them got through.
+    """
+
+    payloads: list[dict[str, Any]] = field(default_factory=list)
+    error: str | None = None
+    accepted: int = 0
+    unreachable: bool = False
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        assert request.url.path == f"/bot{BOT_TOKEN}/sendMessage"
+        if self.unreachable:
+            raise httpx.ConnectError(f"no route to {request.url}", request=request)
+        self.payloads.append(json.loads(request.content))
+        if self.error and len(self.payloads) > self.accepted:
+            return httpx.Response(400, json={"ok": False, "description": self.error})
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 1}})
+
+    @property
+    def texts(self) -> list[str]:
+        return [payload["text"] for payload in self.payloads]
+
+
+@dataclass
 class FakeBoards:
     """Recorded answers of the Ashby API by board slug: a JSON body, or an HTTP status to fail with."""
 
     answers: dict[str, Any] = field(default_factory=dict)
+    telegram: FakeTelegram = field(default_factory=FakeTelegram)
 
     def client(self) -> httpx.Client:
         def answer(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "api.telegram.org":
+                return self.telegram.answer(request)
             assert request.url.host == "api.ashbyhq.com"
             recorded = self.answers.get(request.url.path.rsplit("/", 1)[-1], 404)
             if isinstance(recorded, int):
@@ -160,6 +192,10 @@ class Scout:
     evaluator: FakeEvaluator
     clock: Clock
 
+    @property
+    def telegram(self) -> FakeTelegram:
+        return self.boards.telegram
+
     def run(self) -> RunResult:
         return run(
             load_workspace(self.folder),
@@ -194,6 +230,7 @@ def workspace_folder(tmp_path: Path) -> Path:
         "cv-job-scout.toml": "",
         "profile.toml": PROFILE,
         "sources.toml": SOURCES,
+        ".env": ENV,
         "resumes/fullstack-en.md": "# Resume\n\nEight years of TypeScript and React.\n",
         "resumes/ai-en.md": "# Resume\n\nBuilt RAG pipelines in Python.\n",
     }

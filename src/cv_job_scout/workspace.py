@@ -17,6 +17,8 @@ SETTINGS_FILE = "cv-job-scout.toml"
 PROFILE_FILE = "profile.toml"
 SOURCES_FILE = "sources.toml"
 RESUMES_DIR = "resumes"
+ENV_FILE = ".env"
+LOG_FILE = Path("logs", "cv-job-scout.log")
 TEMPLATES = (SETTINGS_FILE, PROFILE_FILE, SOURCES_FILE)
 
 
@@ -71,14 +73,19 @@ def init_workspace(folder: Path) -> list[str]:
     return created
 
 
-def load_workspace(folder: Path) -> Workspace:
-    """Read and check every file of the workspace. Raises WorkspaceError with all the problems found."""
+def check_is_workspace(folder: Path) -> None:
+    """Raises WorkspaceError when the folder is something else."""
     if not (folder / SETTINGS_FILE).is_file():
         raise WorkspaceError(
             [
                 f"{folder} is not a workspace: it has no {SETTINGS_FILE}. Create one with `cv-job-scout init {folder}`."
             ]
         )
+
+
+def load_workspace(folder: Path) -> Workspace:
+    """Read and check every file of the workspace. Raises WorkspaceError with all the problems found."""
+    check_is_workspace(folder)
     problems: list[str] = []
     settings = read_toml(folder, SETTINGS_FILE, Settings, problems)
     profile = read_toml(folder, PROFILE_FILE, CandidateProfile, problems)

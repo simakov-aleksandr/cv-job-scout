@@ -1,4 +1,4 @@
-"""One run: collect vacancies, evaluate the new ones, archive the digest (ADR 0003)."""
+"""One run: collect vacancies, evaluate the new ones, archive the digest and send it (ADR 0003)."""
 
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +16,7 @@ from cv_job_scout.hard_conditions import failed_condition
 from cv_job_scout.models import Vacancy
 from cv_job_scout.sources import adapters
 from cv_job_scout.store import Store, open_store
+from cv_job_scout.telegram import TelegramBot, TelegramError
 from cv_job_scout.workspace import Workspace
 
 CONCURRENT_POLLS = 8
@@ -35,7 +36,9 @@ def run(
     http: httpx.Client,
     evaluator: Evaluator,
     now: Callable[[], datetime],
+    bot: TelegramBot | None = None,
 ) -> RunResult:
+    """Without a `bot` the digest is only archived."""
     with open_store(workspace.db_path) as store:
         run_id = store.open_run(now())
         try:
@@ -52,6 +55,9 @@ def run(
         except BaseException:
             store.fail_run(run_id, now())
             raise
+    # The run is already recorded as done: a digest that does not reach the chat can be read in the archive.
+    if bot:
+        failures += send(bot, digest)
     return RunResult(run_id, digest_file, failures)
 
 
@@ -137,3 +143,18 @@ def archive(workspace: Workspace, run_id: int, digest: Digest, now: datetime) ->
     path = workspace.digests_dir / f"{now.astimezone():%Y-%m-%d-%H%M}-run-{run_id}.md"
     path.write_text(digest.text, encoding="utf-8")
     return path
+
+
+def send(bot: TelegramBot, digest: Digest) -> list[str]:
+    """Returns why the digest was not sent in full, if it was not."""
+    for sent, message in enumerate(digest.messages):
+        try:
+            bot.send(message)
+        except TelegramError as error:
+            arrived = (
+                f" in full, {sent} of {len(digest.messages)} messages arrived"
+                if sent
+                else ""
+            )
+            return [f"digest not sent{arrived}: {error}"]
+    return []

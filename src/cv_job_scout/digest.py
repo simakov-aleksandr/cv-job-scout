@@ -1,9 +1,10 @@
-"""The digest: the best vacancies since the last one, as Markdown."""
+"""The digest: the best vacancies since the last one, as Markdown for the archive and HTML for Telegram."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from cv_job_scout import telegram
 from cv_job_scout.models import ScoredVacancy
 from cv_job_scout.settings import DigestSettings
 
@@ -13,7 +14,10 @@ GREEN_FROM = 80
 
 @dataclass(frozen=True)
 class Digest:
+    # Markdown.
     text: str
+    # The same as HTML, split to fit Telegram's message limit.
+    messages: list[str]
     # Keys of the vacancies it lists.
     listed: list[str]
 
@@ -28,37 +32,94 @@ def build_digest(
         reverse=True,
     )
     if not matches:
-        return Digest(f"No new matches ({reviewed} reviewed)\n", [])
+        text = f"No new matches ({reviewed} reviewed)"
+        return Digest(f"{text}\n", [text], [])
     listed = matches[: settings.max_items]
-    blocks = [item_text(item) for item in listed]
     counts = [
         (len(matches) - len(listed), "not shown"),
         (len(scored) - len(matches), "below threshold"),
     ]
-    if rest := "\n".join(f"{count} more {what}" for count, what in counts if count):
-        blocks.append(rest)
-    return Digest("\n\n".join(blocks) + "\n", [item.vacancy.key for item in listed])
+    rest = "\n".join(f"{count} more {what}" for count, what in counts if count)
+    footer = [rest] if rest else []
+    return Digest(
+        text="\n\n".join([item_text(item, MARKDOWN) for item in listed] + footer)
+        + "\n",
+        messages=telegram.join_blocks([item_message(item) for item in listed] + footer),
+        listed=[item.vacancy.key for item in listed],
+    )
 
 
-def item_text(item: ScoredVacancy) -> str:
+def one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def escape_markdown(text: str) -> str:
+    """The text with nothing in it that Markdown would read as markup."""
+    return re.sub(r"([\\`*\[\]<])", r"\\\1", text)
+
+
+def markdown_link(text: str, url: str) -> str:
+    # Parentheses and spaces would end the link's target early.
+    target = url.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+    return f"[{escape_markdown(text)}]({target})"
+
+
+@dataclass(frozen=True)
+class Markup:
+    bold: str
+    escape: Callable[[str], str]
+    link: Callable[[str, str], str]
+
+
+MARKDOWN = Markup("**{}**", escape_markdown, markdown_link)
+HTML = Markup("<b>{}</b>", telegram.escape, telegram.link)
+
+
+def item_text(item: ScoredVacancy, markup: Markup) -> str:
     vacancy, result = item.vacancy, item.result
     mark = "🟢" if result.score >= GREEN_FROM else "🟡"
+
+    def plain(text: str) -> str:
+        return markup.escape(one_line(text))
+
+    title = markup.link(one_line(vacancy.title), vacancy.url)
     lines = [
-        f"**{mark} {result.score} · {link(vacancy.title, vacancy.url)} — {escape(vacancy.company)}**",
-        f"📄 Resume: {escape(result.resume)}",
-        f"🎯 Why: {escape(result.rationale)}",
+        markup.bold.format(
+            f"{mark} {result.score} · {title} — {plain(vacancy.company)}"
+        ),
+        f"📄 Resume: {plain(result.resume)}",
+        f"🎯 Why: {plain(result.rationale)}",
     ]
     if result.flags:
-        lines.append(f"🚩 Flags: {escape('; '.join(result.flags))}")
+        lines.append(f"🚩 Flags: {plain('; '.join(result.flags))}")
     return "\n".join(lines)
 
 
-def escape(text: str) -> str:
-    """The text on one line, with nothing in it that Markdown would read as markup."""
-    return re.sub(r"([\\`*\[\]<])", r"\\\1", " ".join(text.split()))
+def item_message(item: ScoredVacancy) -> str:
+    """The item as HTML that fits in one message. One that is too long has its texts shortened."""
+    message = item_text(item, HTML)
+    return message if telegram.fits(message) else item_text(shortened(item), HTML)
 
 
-def link(text: str, url: str) -> str:
-    # Parentheses and spaces would end the link's target early.
-    target = url.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
-    return f"[{escape(text)}]({target})"
+def shortened(item: ScoredVacancy) -> ScoredVacancy:
+    """The item with every text cut. The limits add up to less than a message even when each character counts as two."""
+    vacancy, result = item.vacancy, item.result
+    return ScoredVacancy(
+        vacancy=vacancy.model_copy(
+            update={
+                "title": cut(vacancy.title, 200),
+                "company": cut(vacancy.company, 100),
+            }
+        ),
+        result=result.model_copy(
+            update={
+                "resume": cut(result.resume, 100),
+                "rationale": cut(result.rationale, 1000),
+                "flags": [cut("; ".join(result.flags), 500)] if result.flags else [],
+            }
+        ),
+    )
+
+
+def cut(text: str, length: int) -> str:
+    return text if len(text) <= length else f"{text[: length - 1]}…"
