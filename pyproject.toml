@@ -1,13 +1,25 @@
 [project]
 name = "cv-job-scout"
 version = "0.1.0"
+description = "Finds vacancies that fit your resumes, evaluates them with Claude Code and writes a digest"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "httpx>=0.29.0",
+    "pydantic>=2.14.4",
+]
+
+[project.scripts]
+cv-job-scout = "cv_job_scout.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9.4,<0.10.0"]
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
     "check-jsonschema>=0.40.0",
     "deptry>=0.25.1",
+    "pytest>=9.2.0",
     "ruff>=0.17.7",
     "ty>=1.4.0",
 ]
@@ -41,3 +53,6 @@ error-on-warning = true
 [tool.deptry]
 # deptry does not find packages under src/ by itself.
 known_first_party = ["cv_job_scout"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

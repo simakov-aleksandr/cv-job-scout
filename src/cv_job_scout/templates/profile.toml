@@ -1,0 +1,33 @@
+# Candidate profile: who you are and what you are looking for.
+# Uncomment the examples and replace them with your own answers.
+
+# What the models read to judge whether a vacancy fits you.
+# [candidate]
+# level = ["Senior", "Middle"]
+# stack = ["TypeScript", "React", "Node.js", "PostgreSQL"]
+# Where you work from, and where you may work.
+# geography = "Lisbon, Portugal. Remote within the EU"
+# Optional:
+# experience_years = 8
+# domains = ["developer tools", "fintech"]
+# timezones = ["CET ± 3 hours"]
+# employment = ["full-time", "contract"]
+# unwanted_domains = ["gambling"]
+
+# One table per resume. The system recommends one of them for each vacancy in the digest.
+# [[resumes]]
+# name = "fullstack-en"
+# file = "resumes/fullstack-en.md"
+# language = "English"
+# roles = "Fullstack and product engineering roles"
+
+# Why triage may drop a vacancy, in your own terms. Add as many as you need.
+# Two reasons always exist and must not be declared here: `other` and `not_vacancy`.
+# [[rejection_reasons]]
+# id = "requires_relocation"
+# description = "The role requires moving to another country."
+
+# Rules that drop a vacancy before any model sees it.
+[hard_conditions]
+# Vacancies published more days ago than this are dropped.
+max_age_days = 14

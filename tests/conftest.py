@@ -1,0 +1,209 @@
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from cv_job_scout.evaluator import EvaluationError, ModelCall, Stage
+from cv_job_scout.models import Run, Vacancy
+from cv_job_scout.pipeline import RunResult, run
+from cv_job_scout.store import open_store
+from cv_job_scout.workspace import load_workspace
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+# The listed vacancies of `ashby_linear.json`, in its order.
+EU_FULLSTACK = "ashby:linear:d3bc1ced-3ce4-4086-a050-555055dbb1ff"
+NA_FULLSTACK = "ashby:linear:cd5ae036-0223-427a-b038-ba16ef9dcb32"
+EU_PRODUCT = "ashby:linear:069c4628-88d7-4e4d-b393-c996fc7f3076"
+
+PROFILE = """
+[candidate]
+level = ["Senior"]
+stack = ["TypeScript", "React", "Python"]
+geography = "Lisbon, Portugal. Remote within the EU"
+unwanted_domains = ["gambling"]
+
+[[resumes]]
+name = "fullstack-en"
+file = "resumes/fullstack-en.md"
+language = "English"
+roles = "Fullstack and product engineering"
+
+[[resumes]]
+name = "ai-en"
+file = "resumes/ai-en.md"
+language = "English"
+roles = "Engineering of products built on LLMs"
+
+[[rejection_reasons]]
+id = "requires_relocation"
+description = "The role requires moving to another country."
+
+[[rejection_reasons]]
+id = "unwanted_domain"
+description = "The employer or the product is in an unwanted domain."
+
+[hard_conditions]
+max_age_days = 7
+"""
+
+SOURCES = """
+[[board]]
+adapter = "ashby"
+slug = "linear"
+company = "Linear"
+"""
+
+
+@dataclass
+class Clock:
+    current: datetime = datetime(2026, 10, 9, 9, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.current
+
+
+@dataclass
+class FakeBoards:
+    """Recorded answers of the Ashby API by board slug: a JSON body, or an HTTP status to fail with."""
+
+    answers: dict[str, Any] = field(default_factory=dict)
+
+    def client(self) -> httpx.Client:
+        def answer(request: httpx.Request) -> httpx.Response:
+            assert request.url.host == "api.ashbyhq.com"
+            recorded = self.answers.get(request.url.path.rsplit("/", 1)[-1], 404)
+            if isinstance(recorded, int):
+                return httpx.Response(recorded)
+            return httpx.Response(200, json=recorded)
+
+        return httpx.Client(transport=httpx.MockTransport(answer))
+
+
+@dataclass
+class FakeEvaluator:
+    """Answers as the models would: every vacancy passes triage and scores 50 unless told otherwise.
+
+    `failing` stages raise as a broken `claude` does. `distort` changes an answer before it is returned.
+    """
+
+    rejected: dict[str, str] = field(default_factory=dict)
+    scores: dict[str, int] = field(default_factory=dict)
+    failing: set[Stage] = field(default_factory=set)
+    distort: Callable[[ModelCall, dict[str, Any]], object] = lambda _call, answer: (
+        answer
+    )
+    calls: list[ModelCall] = field(default_factory=list)
+
+    def evaluate(self, call: ModelCall) -> object:
+        self.calls.append(call)
+        if call.stage in self.failing:
+            raise EvaluationError("claude is down")
+        result = self.triage if call.stage == "triage" else self.score
+        return self.distort(
+            call, {"results": [result(key) for key in batch_keys(call)]}
+        )
+
+    def triage(self, key: str) -> dict[str, object]:
+        reason = self.rejected.get(key)
+        return {
+            "key": key,
+            "relevant": reason is None,
+            "reason": reason,
+            "summary": f"Summary of {key}",
+        }
+
+    def score(self, key: str) -> dict[str, object]:
+        return {
+            "key": key,
+            "rubric": rubric(self.scores.get(key, 50)),
+            "resume": "fullstack-en",
+            "rationale": f"Rationale of {key}",
+            "gaps": [],
+            "flags": [],
+        }
+
+    def keys(self, stage: Stage) -> list[list[str]]:
+        """The vacancies of each call of the stage so far."""
+        return [batch_keys(call) for call in self.calls if call.stage == stage]
+
+
+def batch_keys(call: ModelCall) -> list[str]:
+    return [vacancy["key"] for vacancy in json.loads(call.batch)["vacancies"]]
+
+
+def rubric(score: int) -> dict[str, int]:
+    """Rubric components that add up to `score`."""
+    components: dict[str, int] = {}
+    for name, most in (
+        ("stack", 45),
+        ("seniority", 20),
+        ("domain", 15),
+        ("conditions", 20),
+    ):
+        components[name] = min(most, score)
+        score -= components[name]
+    return components
+
+
+@dataclass
+class Scout:
+    """A workspace with fakes at its edges, and the state a run left in it."""
+
+    folder: Path
+    boards: FakeBoards
+    evaluator: FakeEvaluator
+    clock: Clock
+
+    def run(self) -> RunResult:
+        return run(
+            load_workspace(self.folder),
+            self.boards.client(),
+            self.evaluator,
+            self.clock,
+        )
+
+    def vacancies(self) -> dict[str, Vacancy]:
+        with open_store(load_workspace(self.folder).db_path) as store:
+            return {vacancy.key: vacancy for vacancy in store.vacancies()}
+
+    def statuses(self) -> dict[str, str]:
+        return {key: vacancy.status for key, vacancy in self.vacancies().items()}
+
+    def runs(self) -> list[Run]:
+        with open_store(load_workspace(self.folder).db_path) as store:
+            return store.runs()
+
+
+@pytest.fixture
+def ashby_linear() -> dict[str, Any]:
+    """Linear's recorded board: three listed vacancies and an unlisted one."""
+    return json.loads((FIXTURES / "ashby_linear.json").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def workspace_folder(tmp_path: Path) -> Path:
+    folder = tmp_path / "workspace"
+    (folder / "resumes").mkdir(parents=True)
+    files = {
+        "cv-job-scout.toml": "",
+        "profile.toml": PROFILE,
+        "sources.toml": SOURCES,
+        "resumes/fullstack-en.md": "# Resume\n\nEight years of TypeScript and React.\n",
+        "resumes/ai-en.md": "# Resume\n\nBuilt RAG pipelines in Python.\n",
+    }
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    return folder
+
+
+@pytest.fixture
+def scout(workspace_folder: Path, ashby_linear: dict[str, Any]) -> Scout:
+    return Scout(
+        workspace_folder, FakeBoards({"linear": ashby_linear}), FakeEvaluator(), Clock()
+    )

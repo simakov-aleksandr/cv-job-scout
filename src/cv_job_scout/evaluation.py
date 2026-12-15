@@ -1,0 +1,170 @@
+"""Evaluates batches of vacancies: builds each model call from the workspace and checks what comes back."""
+
+import json
+from collections import Counter
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, ValidationError
+
+from cv_job_scout.evaluator import EvaluationError, Evaluator, ModelCall, Stage
+from cv_job_scout.models import ScoreResult, TriageResult, Vacancy
+from cv_job_scout.validation import problems
+from cv_job_scout.workspace import Workspace
+
+# What the models see of a vacancy.
+VACANCY_FIELDS = {
+    "key",
+    "title",
+    "company",
+    "location",
+    "is_remote",
+    "workplace_type",
+    "published_at",
+    "salary",
+    "text",
+}
+
+
+class Answer[Result: BaseModel](BaseModel, extra="forbid"):
+    results: list[Result]
+
+
+class Evaluation:
+    """The model calls of one run. `run_dir` keeps the prompts, and the input and output of every call.
+
+    Both stages raise EvaluationError when the batch got no valid answer. An answer is taken whole or not at all.
+    """
+
+    def __init__(
+        self, workspace: Workspace, evaluator: Evaluator, run_dir: Path
+    ) -> None:
+        self._workspace = workspace
+        self._evaluator = evaluator
+        self._run_dir = run_dir
+        self._calls: Counter[Stage] = Counter()
+        self._reasons = [
+            reason.id for reason in workspace.profile.all_rejection_reasons
+        ]
+        self._resumes = [resume.name for resume in workspace.profile.resumes]
+        run_dir.mkdir(parents=True, exist_ok=True)
+        stages: tuple[Stage, ...] = ("triage", "score")
+        for stage in stages:
+            self._prompt_file(stage).write_text(
+                system_prompt(workspace, stage), encoding="utf-8"
+            )
+
+    def triage(self, vacancies: Sequence[Vacancy]) -> list[TriageResult]:
+        answer = Answer[TriageResult]
+        schema = answer_schema(answer, "reason", [*self._reasons, None])
+        model = self._workspace.settings.models.triage
+        results = self._call("triage", model, schema, answer, vacancies)
+        reasons = [result.reason for result in results if result.reason is not None]
+        check_declared("reason", reasons, self._reasons)
+        return results
+
+    def score(self, vacancies: Sequence[Vacancy]) -> list[ScoreResult]:
+        answer = Answer[ScoreResult]
+        schema = answer_schema(answer, "resume", self._resumes)
+        model = self._workspace.settings.models.score
+        results = self._call("score", model, schema, answer, vacancies)
+        check_declared("resume", [result.resume for result in results], self._resumes)
+        return results
+
+    def _prompt_file(self, stage: Stage) -> Path:
+        return self._run_dir / f"{stage}-prompt.md"
+
+    def _call[Result: (TriageResult, ScoreResult)](
+        self,
+        stage: Stage,
+        model: str,
+        schema: dict[str, Any],
+        answer_type: type[Answer[Result]],
+        vacancies: Sequence[Vacancy],
+    ) -> list[Result]:
+        self._calls[stage] += 1
+        name = f"{stage}-{self._calls[stage]:02}"
+        shown = [v.model_dump(mode="json", include=VACANCY_FIELDS) for v in vacancies]
+        batch = to_json({"vacancies": shown})
+        self._keep(f"{name}-input.json", batch)
+        call = ModelCall(stage, model, self._prompt_file(stage), schema, batch)
+        answer = self._evaluator.evaluate(call)
+        self._keep(f"{name}-output.json", to_json(answer))
+        try:
+            results = answer_type.model_validate(answer).results
+        except ValidationError as error:
+            raise EvaluationError("; ".join(problems(error))) from error
+        check_keys([r.key for r in results], [v.key for v in vacancies])
+        return results
+
+    def _keep(self, name: str, text: str) -> None:
+        # A model may answer with half of an emoji, which is no valid UTF-8 and is still worth keeping.
+        path = self._run_dir / name
+        path.write_text(text, encoding="utf-8", errors="backslashreplace")
+
+
+def system_prompt(workspace: Workspace, stage: Stage) -> str:
+    """The stage's instructions, then the candidate profile and every resume in full (ADR 0004)."""
+    profile = workspace.profile
+    candidate = profile.candidate.model_dump(exclude_defaults=True)
+    sections = [
+        workspace.prompt(stage).strip(),
+        "# Candidate profile",
+        "\n".join(
+            f"- {field.replace('_', ' ')}: {as_text(value)}"
+            for field, value in candidate.items()
+        ),
+        "# Rejection reasons",
+        "\n".join(
+            f"- `{reason.id}`: {reason.description}"
+            for reason in profile.all_rejection_reasons
+        ),
+        "# Resumes",
+    ]
+    for resume in profile.resumes:
+        text = workspace.resume_texts[resume.name].strip()
+        sections += [
+            f'<resume name="{resume.name}" language="{resume.language}" roles="{resume.roles}">\n{text}\n</resume>'
+        ]
+    return "\n\n".join(sections) + "\n"
+
+
+def as_text(value: object) -> str:
+    return ", ".join(map(str, value)) if isinstance(value, list) else str(value)
+
+
+def answer_schema(
+    answer_type: type[BaseModel], field: str, allowed: Sequence[str | None]
+) -> dict[str, Any]:
+    """JSON Schema of a stage's answer, with `field` of each result narrowed to `allowed`."""
+    schema = answer_type.model_json_schema()
+    result = schema["properties"]["results"]["items"]["$ref"].rpartition("/")[2]
+    schema["$defs"][result]["properties"][field] = {"enum": list(allowed)}
+    return schema
+
+
+def check_declared(field: str, named: list[str], declared: list[str]) -> None:
+    if undeclared := sorted(set(named) - set(declared)):
+        raise EvaluationError(f"undeclared {field}: {', '.join(map(repr, undeclared))}")
+
+
+def check_keys(answered: list[str], batch: list[str]) -> None:
+    """Every vacancy of the batch has exactly one result, and nothing else has any."""
+    wrong = [
+        f"more than one result for {key}"
+        for key, count in Counter(answered).items()
+        if count > 1
+    ]
+    wrong += [
+        f"not in the batch: {key}"
+        for key in dict.fromkeys(answered)
+        if key not in batch
+    ]
+    wrong += [f"no result for {key}" for key in batch if key not in answered]
+    if wrong:
+        raise EvaluationError("; ".join(wrong))
+
+
+def to_json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=2)
