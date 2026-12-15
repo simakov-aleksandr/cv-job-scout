@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+import traceback
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,16 +11,27 @@ import httpx
 
 from cv_job_scout.evaluator import ClaudeEvaluator, Evaluator
 from cv_job_scout.pipeline import run
+from cv_job_scout.telegram import (
+    MissingSecretsError,
+    TelegramBot,
+    TelegramError,
+    escape,
+    load_secrets,
+)
 from cv_job_scout.workspace import (
-    Workspace,
+    ENV_FILE,
+    LOG_FILE,
     WorkspaceError,
+    check_is_workspace,
     init_workspace,
     load_workspace,
 )
 
 DEFAULT_WORKSPACE = Path("~/cv-job-scout")
-# Seconds a source has to answer.
+# Seconds a source or Telegram has to answer.
 HTTP_TIMEOUT = 30
+# Most characters of the reason in a failure message: the log has the rest.
+FAILURE_MESSAGE_LENGTH = 500
 
 
 def main(
@@ -29,24 +41,20 @@ def main(
     evaluator: Evaluator | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> int:
-    """Run one command and return the exit code: 0 done, 1 done but something failed on the way, 2 not started."""
+    """Run one command and return the exit code: 0 done, 1 something failed on the way, 2 not started."""
     args = build_parser().parse_args(argv)
     if args.command == "init":
         return init_command(args.folder.expanduser().resolve())
-    if not args.no_send:
-        print(
-            "Sending to Telegram is not supported yet: add --no-send to archive the digest only",
-            file=sys.stderr,
-        )
-        return 2
-    try:
-        workspace = load_workspace(args.workspace.expanduser().resolve())
-    except WorkspaceError as error:
-        print(error, file=sys.stderr)
-        return 2
+    folder = args.workspace.expanduser().resolve()
     with http or httpx.Client(timeout=HTTP_TIMEOUT) as client:
+        if args.command == "telegram":
+            return telegram_test_command(folder, client)
         return run_command(
-            workspace, client, evaluator or ClaudeEvaluator(cwd=workspace.folder), now
+            folder,
+            client,
+            evaluator or ClaudeEvaluator(cwd=folder),
+            now,
+            send=not args.no_send,
         )
 
 
@@ -68,13 +76,20 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"default: {DEFAULT_WORKSPACE}",
     )
     run = commands.add_parser(
-        "run", help="collect vacancies, evaluate the new ones and write a digest"
+        "run", help="collect vacancies, evaluate the new ones and send a digest"
     )
     run.add_argument(
         "--workspace", type=Path, default=Path(), help="default: the current folder"
     )
     run.add_argument(
         "--no-send", action="store_true", help="only archive the digest in digests/"
+    )
+    telegram = commands.add_parser("telegram", help="check the Telegram bot")
+    test = telegram.add_subparsers(dest="action", required=True).add_parser(
+        "test", help="send a test message to your chat"
+    )
+    test.add_argument(
+        "--workspace", type=Path, default=Path(), help="default: the current folder"
     )
     return parser
 
@@ -91,13 +106,76 @@ def init_command(folder: Path) -> int:
 
 
 def run_command(
-    workspace: Workspace,
+    folder: Path,
     http: httpx.Client,
     evaluator: Evaluator,
     now: Callable[[], datetime],
+    *,
+    send: bool,
 ) -> int:
-    result = run(workspace, http, evaluator, now)
+    try:
+        check_is_workspace(folder)
+    except WorkspaceError as error:
+        print(error, file=sys.stderr)
+        return 2
+    bot = None
+    try:
+        if send:
+            bot = TelegramBot(http, load_secrets(folder / ENV_FILE))
+        workspace = load_workspace(folder)
+    except (WorkspaceError, MissingSecretsError) as error:
+        report_failed_run(folder, bot, str(error), now())
+        return 2
+    try:
+        result = run(workspace, http, evaluator, now, bot)
+    except Exception as error:  # noqa: BLE001 - a scheduled run must not fail silently, whatever broke
+        first_line = next(iter(str(error).splitlines()), "")
+        reason = f"{type(error).__name__}: {first_line}"
+        report_failed_run(folder, bot, reason, now(), traceback.format_exc())
+        return 1
     for failure in result.failures:
-        print(f"failed: {failure}", file=sys.stderr)
+        log_failure(folder, f"failed: {failure}", now())
     print(f"Digest: {result.digest_file}")
     return 1 if result.failures else 0
+
+
+def report_failed_run(
+    folder: Path, bot: TelegramBot | None, reason: str, now: datetime, details: str = ""
+) -> None:
+    """Log that the run failed before it could send a digest, and tell the candidate's chat if there is a `bot`."""
+    log_failure(folder, f"Run failed: {reason}", now, details)
+    if bot is None:
+        return
+    short = reason[:FAILURE_MESSAGE_LENGTH]
+    try:
+        bot.send(escape(f"❌ Run failed: {short}\nLog: {folder / LOG_FILE}"))
+    except TelegramError as error:
+        log_failure(folder, f"failure message not sent: {error}", now)
+
+
+def log_failure(folder: Path, failure: str, now: datetime, details: str = "") -> None:
+    """Report the failure on stderr and in the workspace's log. `details` go to the log only."""
+    print(failure, file=sys.stderr)
+    path = folder / LOG_FILE
+    try:
+        path.parent.mkdir(exist_ok=True)
+        with path.open("a", encoding="utf-8") as log:
+            log.write(
+                f"{now.astimezone().isoformat(timespec='seconds')} {failure}\n{details}"
+            )
+    except OSError as error:
+        print(f"{path}: {error}\n{details}", file=sys.stderr)
+
+
+def telegram_test_command(folder: Path, http: httpx.Client) -> int:
+    try:
+        bot = TelegramBot(http, load_secrets(folder / ENV_FILE))
+        bot.send("cv-job-scout can send messages to this chat.")
+    except MissingSecretsError as error:
+        print(error, file=sys.stderr)
+        return 2
+    except TelegramError as error:
+        print(error, file=sys.stderr)
+        return 1
+    print("Test message sent")
+    return 0
