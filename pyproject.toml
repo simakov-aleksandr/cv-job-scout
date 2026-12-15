@@ -11,3 +11,33 @@ dev = [
     "ruff>=0.17.7",
     "ty>=1.4.0",
 ]
+
+[tool.ruff.lint]
+# On top of the defaults (E4, E7, E9, F).
+extend-select = [
+    "I",   # import order
+    "UP",  # syntax of the oldest supported Python
+    "B",   # likely bugs
+    "C4",  # comprehensions
+    "SIM", # simpler forms
+    "RUF", # ruff's own rules
+    "PTH", # pathlib, not os.path
+    "DTZ", # timezone-aware datetimes
+    "S",   # security
+    "PT",  # pytest style
+    "N",   # naming
+]
+ignore = [
+    # Flags every subprocess call. Calls take argument lists, and S602/S604 still catch shell=True.
+    "S603",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"] # pytest checks with assert
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.deptry]
+# deptry does not find packages under src/ by itself.
+known_first_party = ["cv_job_scout"]

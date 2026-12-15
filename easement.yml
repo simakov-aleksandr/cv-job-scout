@@ -1,0 +1,15 @@
+# Architecture policy, checked by `easement check` in the pre-push hook.
+# One component until the package is split into modules. Then give each module
+# its own component and rules for which may depend on which.
+version: 1
+
+components:
+  # optional until the package has code
+  cv_job_scout: { in: src/cv_job_scout, optional: true }
+
+tests: auto
+no_cycles: true
+
+# Every Python file belongs to a component, except pytest's conftest files.
+strict: true
+unowned: ["**/conftest.py"]
