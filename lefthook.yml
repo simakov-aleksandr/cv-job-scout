@@ -1,0 +1,36 @@
+# Git hooks. `mise install` installs them (see [hooks] in mise.toml).
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: ruff check
+      glob: "*.{py,pyi}"
+      run: uv run --locked ruff check --force-exclude {staged_files}
+    - name: ruff format
+      glob: "*.{py,pyi}"
+      run: uv run --locked ruff format --check --force-exclude {staged_files}
+    - name: secrets
+      run: mise exec -- betterleaks git --pre-commit --staged --redact --no-banner
+    - name: agent files
+      run: mise exec -- agnix --strict .
+    - name: github workflows
+      glob: ".github/workflows/*.{yml,yaml}"
+      run: uv run --locked check-jsonschema --builtin-schema vendor.github-workflows {staged_files}
+
+commit-msg:
+  jobs:
+    - name: commitlint
+      run: mise exec -- npx --no -- commitlint --edit {1}
+
+pre-push:
+  parallel: true
+  jobs:
+    - name: ty
+      run: uv run --locked ty check
+    - name: deptry
+      run: uv run --locked deptry .
+    - name: easement
+      # inside the project's virtualenv, so scip-python resolves installed packages
+      run: uv run --locked -- mise exec -- easement check
+    - name: osv-scanner
+      run: mise exec -- osv-scanner scan source -r .

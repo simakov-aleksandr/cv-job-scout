@@ -224,3 +224,9 @@ __marimo__/
 
 # Node (commitlint)
 node_modules/
+
+# Local specs and agent tickets, not committed (docs/agents/issue-tracker.md)
+.scratch/
+
+# Personal lefthook overrides
+lefthook-local.yml

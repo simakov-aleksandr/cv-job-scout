@@ -9,3 +9,8 @@ node = "26"
 betterleaks = "1.10.1"
 osv-scanner = "2.7.1"
 "github:agent-sh/agnix" = "0.66.1"
+lefthook = "2.3.3"
+
+[hooks]
+# Installs the git hooks from lefthook.yml.
+postinstall = "lefthook install"

@@ -1,0 +1,3 @@
+# A Python package and a Claude Code plugin in one repo, model prompts in the package
+
+The repo ships two things: a Python package with the CLI, installed with `uv tool install`, and a Claude Code plugin with its marketplace (`.claude-plugin/`) that ships interactive skills such as onboarding. The triage and scorer prompts live inside the Python package and are passed to each `claude -p` call as its system prompt (ADR 0003). They are not plugin agents. A scheduled run must behave the same whether or not the candidate has the plugin installed, and whatever version it is. Prompts that shape a run are versioned with the code that runs them.
