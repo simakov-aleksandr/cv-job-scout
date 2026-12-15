@@ -84,9 +84,7 @@ def collect(
             store.add_poll(run_id, board.name, listed, now)
     # Vacancies left by earlier runs too: they have aged, and the candidate profile may have changed.
     for vacancy in [*store.awaiting_triage(), *store.awaiting_score()]:
-        if condition := failed_condition(
-            vacancy, workspace.profile.hard_conditions, now
-        ):
+        if condition := failed_condition(vacancy, workspace.profile, now):
             store.set_filtered(vacancy.key, condition)
     return failures
 

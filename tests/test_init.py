@@ -1,3 +1,4 @@
+import re
 import tomllib
 from pathlib import Path
 
@@ -51,3 +52,17 @@ def test_run_on_a_fresh_workspace_names_what_is_left_to_fill_in(
     error = capsys.readouterr().err
     assert "profile.toml: candidate" in error
     assert "profile.toml: resumes" in error
+
+
+def test_the_template_is_a_valid_workspace_once_its_examples_are_uncommented(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["init", str(tmp_path)])
+    (tmp_path / "resumes" / "fullstack-en.md").write_text("# Me\n", encoding="utf-8")
+    profile = tmp_path / "profile.toml"
+    uncommented = re.sub(
+        r"^# (?=\[|\w+ = )", "", profile.read_text(encoding="utf-8"), flags=re.MULTILINE
+    )
+    profile.write_text(uncommented, encoding="utf-8")
+
+    assert main(["validate", "--workspace", str(tmp_path)]) == 0, capsys.readouterr()

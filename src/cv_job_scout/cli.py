@@ -41,11 +41,15 @@ def main(
     evaluator: Evaluator | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> int:
-    """Run one command and return the exit code: 0 done, 1 something failed on the way, 2 not started."""
+    """Run one command and return the exit code: 0 done, 1 something failed on the way or `validate` found problems,
+    2 not started.
+    """
     args = build_parser().parse_args(argv)
     if args.command == "init":
         return init_command(args.folder.expanduser().resolve())
     folder = args.workspace.expanduser().resolve()
+    if args.command == "validate":
+        return validate_command(folder)
     with http or httpx.Client(timeout=HTTP_TIMEOUT) as client:
         if args.command == "telegram":
             return telegram_test_command(folder, client)
@@ -78,20 +82,27 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser(
         "run", help="collect vacancies, evaluate the new ones and send a digest"
     )
-    run.add_argument(
-        "--workspace", type=Path, default=Path(), help="default: the current folder"
-    )
+    add_workspace_option(run)
     run.add_argument(
         "--no-send", action="store_true", help="only archive the digest in digests/"
     )
+    validate = commands.add_parser(
+        "validate",
+        help="check the settings, the candidate profile, the sources and the resumes",
+    )
+    add_workspace_option(validate)
     telegram = commands.add_parser("telegram", help="check the Telegram bot")
     test = telegram.add_subparsers(dest="action", required=True).add_parser(
         "test", help="send a test message to your chat"
     )
-    test.add_argument(
+    add_workspace_option(test)
+    return parser
+
+
+def add_workspace_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
         "--workspace", type=Path, default=Path(), help="default: the current folder"
     )
-    return parser
 
 
 def init_command(folder: Path) -> int:
@@ -102,6 +113,16 @@ def init_command(folder: Path) -> int:
         if created
         else "Nothing to create: every file is already there"
     )
+    return 0
+
+
+def validate_command(folder: Path) -> int:
+    try:
+        load_workspace(folder)
+    except WorkspaceError as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(f"No problems found: {folder}")
     return 0
 
 

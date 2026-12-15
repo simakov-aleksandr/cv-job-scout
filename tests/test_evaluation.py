@@ -175,6 +175,22 @@ def test_the_models_get_the_packaged_prompt_then_the_candidate_profile_and_whole
         assert sorted(parts, key=prompt.index) == parts
 
 
+def test_the_models_know_the_salary_floor_and_the_accepted_workplace_types(
+    scout: Scout,
+) -> None:
+    with (scout.folder / "profile.toml").open("a", encoding="utf-8") as profile:
+        profile.write(
+            'min_salary = 60000\ncurrency = "EUR"\nperiod = "year"\nworkplace_types = ["remote", "hybrid"]\n'
+        )
+
+    scout.run()
+
+    for call in scout.evaluator.calls:
+        prompt = call.system_prompt_file.read_text(encoding="utf-8")
+        assert "- salary floor: 60000 EUR per year\n" in prompt
+        assert "- accepted workplace types: remote, hybrid\n" in prompt
+
+
 def test_a_prompt_in_the_workspace_replaces_the_packaged_one(scout: Scout) -> None:
     (scout.folder / "prompts").mkdir()
     (scout.folder / "prompts" / "triage.md").write_text(

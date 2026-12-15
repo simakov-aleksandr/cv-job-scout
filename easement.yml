@@ -58,7 +58,7 @@ rules:
   settings:
     may_depend_on: []
   profile:
-    may_depend_on: [validation]
+    may_depend_on: [models, validation]
   models:
     may_depend_on: []
   validation:
