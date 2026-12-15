@@ -1,0 +1,139 @@
+"""One run: collect vacancies, evaluate the new ones, archive the digest (ADR 0003)."""
+
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime
+from itertools import batched
+from pathlib import Path
+
+import httpx
+
+from cv_job_scout.digest import Digest, build_digest
+from cv_job_scout.evaluation import Evaluation
+from cv_job_scout.evaluator import EvaluationError, Evaluator, Stage
+from cv_job_scout.hard_conditions import failed_condition
+from cv_job_scout.models import Vacancy
+from cv_job_scout.sources import adapters
+from cv_job_scout.store import Store, open_store
+from cv_job_scout.workspace import Workspace
+
+CONCURRENT_POLLS = 8
+
+
+@dataclass(frozen=True)
+class RunResult:
+    run_id: int
+    # The archived digest.
+    digest_file: Path
+    # What went wrong without stopping the run, one line each.
+    failures: list[str]
+
+
+def run(
+    workspace: Workspace,
+    http: httpx.Client,
+    evaluator: Evaluator,
+    now: Callable[[], datetime],
+) -> RunResult:
+    with open_store(workspace.db_path) as store:
+        run_id = store.open_run(now())
+        try:
+            failures = collect(workspace, store, run_id, http, now())
+            failures += evaluate(workspace, store, run_id, evaluator)
+            digest = build_digest(
+                store.scored_since_last_digest(),
+                store.reviewed_since_last_digest(),
+                workspace.settings.digest,
+            )
+            # Archived first: a kill between the two repeats vacancies in the next digest, never loses them.
+            digest_file = archive(workspace, run_id, digest, now())
+            store.finish_run(run_id, digest.listed, now())
+        except BaseException:
+            store.fail_run(run_id, now())
+            raise
+    return RunResult(run_id, digest_file, failures)
+
+
+def collect(
+    workspace: Workspace, store: Store, run_id: int, http: httpx.Client, now: datetime
+) -> list[str]:
+    """Poll the sources, add what is new and apply the hard conditions to everything in the queue.
+
+    Returns the sources that failed, each with the reason.
+    """
+    failures: list[str] = []
+    boards = workspace.sources.board
+    with ThreadPoolExecutor(CONCURRENT_POLLS) as pool:
+        polls = [pool.submit(adapters.fetch, http, board) for board in boards]
+        for board, poll in zip(boards, polls, strict=True):
+            try:
+                listed = poll.result()
+            except adapters.SourceError as error:
+                store.add_failed_poll(run_id, board.name, str(error))
+                failures.append(f"{board.name}: {error}")
+                continue
+            if not store.was_polled(board.name):
+                listed = [baselined(vacancy) for vacancy in listed]
+            store.add_poll(run_id, board.name, listed, now)
+    # Vacancies left by earlier runs too: they have aged, and the candidate profile may have changed.
+    for vacancy in [*store.awaiting_triage(), *store.awaiting_score()]:
+        if condition := failed_condition(
+            vacancy, workspace.profile.hard_conditions, now
+        ):
+            store.set_filtered(vacancy.key, condition)
+    return failures
+
+
+def baselined(vacancy: Vacancy) -> Vacancy:
+    """A vacancy of a source's first poll: without a date there is no telling how old it is, so it counts as seen."""
+    return (
+        vacancy
+        if vacancy.published_at
+        else vacancy.model_copy(update={"status": "baseline"})
+    )
+
+
+def evaluate(
+    workspace: Workspace, store: Store, run_id: int, evaluator: Evaluator
+) -> list[str]:
+    """Triage what waits for it, then score everything that passed, in this run or an earlier one.
+
+    Each batch's results are stored as it returns. A failed batch leaves its vacancies in the queue for the next
+    run. Returns the failed batches, each with the reason.
+    """
+    evaluation = Evaluation(workspace, evaluator, workspace.runs_dir / str(run_id))
+    size = workspace.settings.batch_size
+
+    def triage(batch: Sequence[Vacancy]) -> None:
+        store.add_triage_results(run_id, evaluation.triage(batch))
+
+    def score(batch: Sequence[Vacancy]) -> None:
+        store.add_score_results(run_id, evaluation.score(batch))
+
+    failures = in_batches("triage", triage, store.awaiting_triage(), size)
+    return failures + in_batches("score", score, store.awaiting_score(), size)
+
+
+def in_batches(
+    stage: Stage,
+    evaluate_batch: Callable[[Sequence[Vacancy]], None],
+    vacancies: list[Vacancy],
+    size: int,
+) -> list[str]:
+    """Returns the failed batches, each with the reason."""
+    failures: list[str] = []
+    for number, batch in enumerate(batched(vacancies, size), start=1):
+        try:
+            evaluate_batch(batch)
+        except EvaluationError as error:
+            failures.append(f"{stage} batch {number}: {error}")
+    return failures
+
+
+def archive(workspace: Workspace, run_id: int, digest: Digest, now: datetime) -> Path:
+    """Write the digest to `digests/`, named by the candidate's local time."""
+    workspace.digests_dir.mkdir(exist_ok=True)
+    path = workspace.digests_dir / f"{now.astimezone():%Y-%m-%d-%H%M}-run-{run_id}.md"
+    path.write_text(digest.text, encoding="utf-8")
+    return path

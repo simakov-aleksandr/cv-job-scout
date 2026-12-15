@@ -1,0 +1,139 @@
+"""Domain types the modules pass to each other."""
+
+from typing import Literal, Self
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+
+# The statuses are the run's queue (ADR 0003): a run picks up what earlier runs left in `new`, `carried_over`
+# or `triaged`. The others are final, short of a relisting or a rescore.
+VacancyStatus = Literal[
+    "new",
+    # Left over the cap of an earlier run.
+    "carried_over",
+    # Found by the source's first poll without a publication date, so there is no telling how old it is.
+    "baseline",
+    # Dropped by a hard condition.
+    "filtered",
+    "triaged_out",
+    "duplicate",
+    # Passed triage, not scored yet.
+    "triaged",
+    "scored",
+    # Listed in a digest.
+    "notified",
+    # No longer on its board.
+    "closed",
+]
+
+# Hard conditions, by their names in the candidate profile.
+HardCondition = Literal["max_age_days"]
+
+SalaryPeriod = Literal["month", "year"]
+
+
+class Salary(BaseModel):
+    """The salary range a source states. A range may be open on either side."""
+
+    model_config = ConfigDict(frozen=True)
+
+    min: float | None
+    max: float | None
+    currency: str
+    period: SalaryPeriod
+
+
+class Vacancy(BaseModel):
+    """One position at one employer, as its source gives it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    key: str
+    source: str
+    url: str
+    company: str
+    title: str
+    location: str | None = None
+    is_remote: bool | None = None
+    workplace_type: str | None = None
+    published_at: AwareDatetime | None = None
+    text: str
+    salary: Salary | None = None
+    status: VacancyStatus = "new"
+    # The hard condition that dropped the vacancy.
+    hard_condition: HardCondition | None = None
+
+
+class TriageResult(BaseModel):
+    """Triage of one vacancy."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    key: str
+    relevant: bool
+    # The id of a rejection reason.
+    reason: str | None
+    summary: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def has_a_reason_exactly_when_not_relevant(self) -> Self:
+        if self.relevant and self.reason is not None:
+            raise ValueError("a relevant vacancy must have no reason")
+        if not self.relevant and self.reason is None:
+            raise ValueError("a vacancy that is not relevant needs a reason")
+        return self
+
+
+class Rubric(BaseModel):
+    """Points for how well the vacancy fits the candidate."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    stack: int = Field(ge=0, le=45)
+    seniority: int = Field(ge=0, le=20)
+    domain: int = Field(ge=0, le=15)
+    conditions: int = Field(ge=0, le=20)
+
+    @property
+    def total(self) -> int:
+        return self.stack + self.seniority + self.domain + self.conditions
+
+
+class ScoreResult(BaseModel):
+    """Scoring of one vacancy."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    key: str
+    rubric: Rubric
+    # The name of the recommended resume.
+    resume: str
+    rationale: str = Field(min_length=1)
+    gaps: list[str]
+    flags: list[str]
+
+    @property
+    def score(self) -> int:
+        """0 to 100. The model is not asked for it: models add up unreliably."""
+        return self.rubric.total
+
+
+class ScoredVacancy(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    vacancy: Vacancy
+    result: ScoreResult
+
+
+# failed: the run stopped on an error. abandoned: its process was killed, so when it ended is not known.
+RunStatus = Literal["running", "done", "failed", "abandoned"]
+
+
+class Run(BaseModel):
+    """One pass of the whole pipeline."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: int
+    started_at: AwareDatetime
+    finished_at: AwareDatetime | None
+    status: RunStatus

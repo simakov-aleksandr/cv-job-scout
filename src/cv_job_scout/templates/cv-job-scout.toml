@@ -1,0 +1,17 @@
+# Run settings. Everything here is optional: a commented-out line shows the default.
+
+# Vacancies per model call.
+# batch_size = 10
+
+# Models, as aliases or full ids that `claude --model` accepts.
+# [models]
+# Triage reads every new vacancy and drops the ones that clearly do not fit.
+# triage = "haiku"
+# Scoring reads only what passed triage.
+# score = "sonnet"
+
+# [digest]
+# Lowest score, out of 100, that gets a vacancy into the digest.
+# threshold = 70
+# Most vacancies in one digest.
+# max_items = 10

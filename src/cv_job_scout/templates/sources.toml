@@ -1,0 +1,7 @@
+# Where vacancies come from. One table per company board.
+
+# The slug is the last part of the board's address: https://jobs.ashbyhq.com/<slug>
+# [[board]]
+# adapter = "ashby"
+# slug = "acme"
+# company = "Acme"
