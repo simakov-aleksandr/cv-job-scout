@@ -21,7 +21,8 @@ Take the candidate, the person whose job search this is, from nothing to a works
 A folder with `cv-job-scout.toml` is a workspace. Look in the current folder, then in `~/cv-job-scout`.
 
 - **Found**: name the folder, and ask whether to edit it or create another one. To edit, go to [Edit a workspace](#edit-a-workspace).
-- **Not found, or the candidate wants another**: follow the steps below in order.
+- **Not found**: ask whether they already have a workspace in another folder. If they do, edit that one.
+- **There is none, or the candidate wants another**: follow the steps below in order.
 
 ## 1. Prerequisites
 
@@ -60,8 +61,8 @@ Done when every resume has a file and an agreed name, language and roles. They g
    - domains they do not want to work in.
 3. **Propose the rules** that drop vacancies, and say for each which answer it comes from:
    - `[hard_conditions]` drop a vacancy without a model reading it, so a wrong one hides good vacancies unseen. Use them for what a title, a company name, a salary or a workplace type settles alone.
-   - `[[rejection_reasons]]` are for what takes reading the text, such as work authorization, relocation, a required language, the employment type or an unwanted domain. Write each `description` so that a reader who knows only the profile could apply it.
-   - `[currency_rates]`, if there is a salary floor: look up approximate rates into its currency on the web for the common ones among USD, EUR, GBP, CHF, CAD, AUD, PLN and others in the candidate's market. Set `currency_margin = 0.1`.
+   - `[[rejection_reasons]]` are for what takes reading the text, such as work authorization, relocation, a required language, the employment type or an unwanted domain. Write each `description` so that a reader who knows only the candidate profile could apply it.
+   - `[currency_rates]`, if there is a salary floor: look up approximate rates into its currency on the web for the common ones among USD, EUR, GBP, CHF, CAD, AUD, PLN and others in the candidate's market. Set `currency_margin = 0.1` in `[hard_conditions]`.
 4. Write `profile.toml` with the `[[resumes]]` from step 3, and run `cv-job-scout validate`.
 
 Done when the candidate has confirmed every rule and `validate` finds no problems.
@@ -132,9 +133,15 @@ Done when the candidate confirms that the test message has arrived.
 
 Tell the candidate that the run takes several minutes and spends their Claude usage. Then run `cv-job-scout run` in the background, because it can outlast a command's time limit.
 
-When it ends, go through the digest with them: the command prints its path. If it is empty or off the mark, `cv-job-scout stats` shows what dropped the vacancies. Offer to fix the rule behind it in `profile.toml`, then run `cv-job-scout rescore` and `run` again.
+A run that prints `Digest:` has finished, even with exit code 1: the `failed:` lines name the sources, model calls or messages that did not work. Tell the candidate about them, and leave a source that failed once to the next run. Run again only if there is no `Digest:` line. If the digest was archived but not sent, fix Telegram with `telegram test`.
 
-Done when a digest has arrived in Telegram. One that says there are no new matches counts.
+Go through the digest with the candidate. If it is empty or off the mark, look at `cv-job-scout stats`:
+
+- A hard condition or a rejection reason dropped too much: offer to fix it in `profile.toml`, then run `cv-job-scout rescore` and `run` again.
+- Vacancies were scored but not notified: they are below `threshold` in `cv-job-scout.toml`. A new threshold counts from the next vacancies on.
+- Few were collected or triaged: more come with the next runs and with more sources.
+
+Done when a digest has arrived in Telegram. One that says there are no new matches counts. So does an archived one whose sending you have fixed, once the test message arrives.
 
 ## 8. Schedule
 
@@ -148,7 +155,7 @@ Finish with a summary: the workspace's path, how many boards and channels it rea
 
 ## Edit a workspace
 
-Run `cv-job-scout validate` and tell the candidate about any problems. Then ask which section to edit, and do only that step, starting from what the files already say:
+Run `cv-job-scout validate` and tell the candidate about any problems. Then ask which section to edit, and do only that step, starting from what the files already say. `.env` stays unread here too:
 
 | Section | Step | Afterwards |
 | --- | --- | --- |
@@ -158,4 +165,4 @@ Run `cv-job-scout validate` and tell the candidate about any problems. Then ask 
 | Telegram bot | 6 | `telegram test` |
 | Schedule | 8 | `schedule install` applies the new times |
 
-Done when the command in the last column succeeds. Then offer another section.
+Done when the step's own criterion holds and the command in the last column succeeds. Then offer another section.
