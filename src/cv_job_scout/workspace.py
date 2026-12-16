@@ -20,6 +20,8 @@ RESUMES_DIR = "resumes"
 ENV_FILE = ".env"
 DB_FILE = Path("data", "cv-job-scout.db")
 LOG_FILE = Path("logs", "cv-job-scout.log")
+# What the system's scheduler captures of a run's output.
+SCHEDULE_LOG = Path("logs", "schedule.log")
 TEMPLATES = (SETTINGS_FILE, PROFILE_FILE, SOURCES_FILE)
 
 

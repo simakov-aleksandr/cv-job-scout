@@ -40,3 +40,7 @@
 # empty_digest_runs = 3
 # A run spent this many times the window's average tokens.
 # token_jump = 2.0
+
+# [schedule]
+# When to run, in local time. After a change, run `cv-job-scout schedule install` again.
+# times = ["09:00", "18:00"]
