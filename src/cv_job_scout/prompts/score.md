@@ -24,4 +24,4 @@ Give exactly one result for each vacancy in the batch, with all text in English:
 - `resume`: the name of the resume to send. Choose by the roles each resume is for, then by the language of the vacancy's text.
 - `rationale`: one sentence on what decided the score.
 - `gaps`: requirements of the vacancy that no resume shows, a few words each. Empty if there are none.
-- `flags`: what the candidate should check before applying, a few words each. For example, a salary, type of employment or hiring region that is not stated, or a recruitment agency that does not name the employer. Flags do not lower the points. Empty if there are none.
+- `flags`: what the candidate should check before applying, a few words each. For example, a salary, type of employment or hiring region that is not stated, or a recruitment agency that does not name the employer. What the `text` states counts as stated, even when the field for it is empty: never flag the difference between them. Flags do not lower the points. Empty if there are none.
