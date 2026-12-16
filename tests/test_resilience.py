@@ -429,11 +429,14 @@ def test_the_service_block_says_that_the_subscription_limit_is_spent(
     ]
 
 
+# These runs have nothing for the digest, which is an alert of its own.
+NO_EMPTY_DIGEST_ALERT = ("[alerts]", "empty_digest_runs = 100")
+
 BROKEN = "- Source broken: ashby:acme: failed or listed nothing {} runs in a row"
 
 
 def test_a_source_with_nothing_for_broken_after_runs_is_broken(scout: Scout) -> None:
-    configure(scout, "broken_after = 3")
+    configure(scout, "broken_after = 3", *NO_EMPTY_DIGEST_ALERT)
     add_acme(scout, {"jobs": []})
     blocks = []
     for _ in range(4):
@@ -447,7 +450,7 @@ def test_a_source_with_nothing_for_broken_after_runs_is_broken(scout: Scout) -> 
 def test_errors_count_towards_broken_and_a_vacancy_ends_the_row(
     scout: Scout, ashby_job: dict[str, Any]
 ) -> None:
-    configure(scout, "broken_after = 2")
+    configure(scout, "broken_after = 2", *NO_EMPTY_DIGEST_ALERT)
     failed = "- Source failed: ashby:acme: HTTP 503"
     add_acme(scout, {"jobs": []})
     blocks = []

@@ -8,9 +8,11 @@ import pytest
 from cv_job_scout.evaluator import (
     ClaudeEvaluator,
     EvaluationError,
+    ModelAnswer,
     ModelCall,
     SubscriptionLimitError,
 )
+from cv_job_scout.usage import ModelUsage
 from tests.conftest import FIXTURES
 
 # Stands in for the `claude` binary: writes down how it was called and answers with the recorded output.
@@ -32,7 +34,7 @@ class StubClaude:
         self.folder = folder
         (folder / "claude.py").write_text(STUB, encoding="utf-8")
 
-    def evaluate(self, stdout: str, exit_code: int = 0) -> object:
+    def evaluate(self, stdout: str, exit_code: int = 0) -> ModelAnswer:
         (self.folder / "stdout").write_text(stdout, encoding="utf-8")
         (self.folder / "exit-code").write_text(str(exit_code), encoding="utf-8")
         command = (sys.executable, str(self.folder / "claude.py"))
@@ -85,13 +87,67 @@ def test_claude_gets_the_documented_arguments_and_the_batch_on_stdin(
 
 
 def test_the_answer_is_the_structured_output(claude: StubClaude) -> None:
-    answer = claude.evaluate(json.dumps(recorded()))
+    answer = claude.evaluate(json.dumps(recorded())).output
 
     assert isinstance(answer, dict)
     assert [(result["key"], result["reason"]) for result in answer["results"]] == [
         ("ashby:acme:1", "other"),
         ("ashby:acme:2", None),
     ]
+
+
+# As in the recorded output.
+HAIKU = ModelUsage(
+    model="claude-haiku-5-5",
+    input_tokens=2,
+    output_tokens=454,
+    cache_read_tokens=0,
+    cache_creation_tokens=2806,
+)
+
+
+def test_the_answer_comes_with_the_tokens_each_model_spent(claude: StubClaude) -> None:
+    output = recorded()
+    output["modelUsage"]["claude-sonnet-5-5"] = {
+        "inputTokens": 10,
+        "outputTokens": 20,
+        "cacheReadInputTokens": 30,
+        "cacheCreationInputTokens": 40,
+    }
+
+    answer = claude.evaluate(json.dumps(output))
+
+    sonnet = ModelUsage(
+        model="claude-sonnet-5-5",
+        input_tokens=10,
+        output_tokens=20,
+        cache_read_tokens=30,
+        cache_creation_tokens=40,
+    )
+    assert answer.usage == (HAIKU, sonnet)
+    assert (HAIKU.total, sonnet.total) == (3262, 100)
+
+
+@pytest.mark.parametrize(
+    "change", [{"is_error": True, "result": "Overloaded"}, {"structured_output": None}]
+)
+def test_a_failed_call_tells_the_tokens_it_spent(
+    claude: StubClaude, change: dict[str, Any]
+) -> None:
+    with pytest.raises(EvaluationError) as raised:
+        claude.evaluate(json.dumps(recorded() | change))
+
+    assert raised.value.usage == (HAIKU,)
+
+
+@pytest.mark.parametrize("usage", [None, [], {"claude-haiku-5-5": {"inputTokens": 2}}])
+def test_an_answer_whose_usage_cannot_be_read_is_still_an_answer(
+    claude: StubClaude, usage: object
+) -> None:
+    answer = claude.evaluate(json.dumps(recorded() | {"modelUsage": usage}))
+
+    assert answer.output == recorded()["structured_output"]
+    assert answer.usage == ()
 
 
 @pytest.mark.parametrize(

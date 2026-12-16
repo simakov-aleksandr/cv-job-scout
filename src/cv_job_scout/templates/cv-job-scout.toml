@@ -27,3 +27,16 @@
 # threshold = 70
 # Most vacancies in one digest.
 # max_items = 10
+
+# When the digest warns that a run is unlike the ones before it.
+# [alerts]
+# Earlier runs a run is compared with.
+# window = 5
+# The share of vacancies that pass triage moved this far from the window's average. 0.25 is 25 points.
+# pass_rate_change = 0.25
+# Runs that triaged fewer vacancies than this are left out of the share.
+# min_triaged = 10
+# This many runs in a row with nothing in the digest.
+# empty_digest_runs = 3
+# A run spent this many times the window's average tokens.
+# token_jump = 2.0
