@@ -19,6 +19,8 @@ pre-commit:
       run: mise exec -- betterleaks git --pre-commit --staged --redact --no-banner
     - name: agent files
       run: mise exec -- agnix --strict .
+    - name: typos
+      run: mise exec -- typos --force-exclude {staged_files}
     - name: github workflows
       glob: ".github/workflows/*.{yml,yaml}"
       run: mise exec -- uv run --locked check-jsonschema --builtin-schema vendor.github-workflows {staged_files}
