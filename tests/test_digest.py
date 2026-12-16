@@ -136,7 +136,7 @@ def test_scores_of_a_run_that_died_before_its_digest_get_into_the_next_one(
     scout: Scout,
 ) -> None:
     (scout.folder / "cv-job-scout.toml").write_text(
-        "batch_size = 2\n", encoding="utf-8"
+        "batch_size = 2\nconcurrency = 1\n", encoding="utf-8"
     )
     scout.evaluator.scores = {EU_FULLSTACK: 90}
 

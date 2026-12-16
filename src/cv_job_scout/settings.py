@@ -23,9 +23,17 @@ class DigestSettings(BaseModel):
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    # Vacancies that go to triage in one run. The rest wait for the next one.
+    max_candidates: int = Field(default=80, gt=0)
     # Vacancies per model call.
     batch_size: int = Field(default=10, gt=0)
+    # Model calls at a time.
+    concurrency: int = Field(default=4, gt=0)
+    # Seconds one model call has to answer.
+    model_timeout: float = Field(default=600, gt=0, allow_inf_nan=False)
     # Seconds to read one source, with all the requests it takes. Some boards need a request per vacancy.
     source_timeout: float = Field(default=600, gt=0, allow_inf_nan=False)
+    # Runs in a row in which a source failed or listed nothing, after which the digest calls it broken.
+    broken_after: int = Field(default=2, gt=0)
     models: ModelSettings = ModelSettings()
     digest: DigestSettings = DigestSettings()

@@ -5,6 +5,8 @@ version: 1
 components:
   cli: { in: src/cv_job_scout/cli.py }
   pipeline: { in: src/cv_job_scout/pipeline.py }
+  lock: { in: src/cv_job_scout/lock.py }
+  batches: { in: src/cv_job_scout/batches.py }
   evaluation: { in: src/cv_job_scout/evaluation.py }
   evaluator: { in: src/cv_job_scout/evaluator.py }
   hard_conditions: { in: src/cv_job_scout/hard_conditions.py }
@@ -45,10 +47,14 @@ components:
 
 rules:
   cli:
-    may_depend_on: [pipeline, evaluator, telegram, adding, workspace]
+    may_depend_on: [pipeline, lock, evaluator, telegram, adding, workspace]
   pipeline:
-    may_depend_on: [evaluation, evaluator, hard_conditions, duplicates, digest, telegram, store, adapters, source_config, workspace, models]
+    may_depend_on: [lock, batches, evaluation, evaluator, hard_conditions, duplicates, digest, telegram, store, adapters, source_config, workspace, models]
     because: Python drives the run (ADR 0003), and only the pipeline knows the order of its steps.
+  lock:
+    may_depend_on: []
+  batches:
+    may_depend_on: [evaluator, models]
   evaluation:
     may_depend_on: [evaluator, workspace, models, validation]
   evaluator:

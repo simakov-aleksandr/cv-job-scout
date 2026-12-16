@@ -1,7 +1,7 @@
 """The digest: the best vacancies since the last one, as Markdown for the archive and HTML for Telegram."""
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from cv_job_scout import telegram
@@ -10,6 +10,8 @@ from cv_job_scout.settings import DigestSettings
 
 # Score from which a vacancy gets the green mark rather than the yellow one.
 GREEN_FROM = 80
+# Most characters of a service line in Telegram: the archive has it whole.
+SERVICE_LINE_LENGTH = 500
 
 
 @dataclass(frozen=True)
@@ -22,8 +24,38 @@ class Digest:
     listed: list[str]
 
 
+@dataclass(frozen=True)
+class ServiceBlock:
+    """What the candidate should know about how the run went. Failures are one line each, with the reason."""
+
+    failed_sources: Sequence[str]
+    # By name, how many runs in a row each has failed or listed nothing.
+    broken_sources: Mapping[str, int]
+    failed_batches: Sequence[str]
+    # Why the subscription gave no more answers, if it did not.
+    limit_reason: str | None
+    # How many vacancies the run left in the queue: over the cap, of a failed batch or after the limit.
+    waiting: int
+
+    def lines(self) -> list[str]:
+        lines = [f"Source failed: {failure}" for failure in self.failed_sources]
+        lines += [
+            f"Source broken: {source}: failed or listed nothing {runs} runs in a row"
+            for source, runs in self.broken_sources.items()
+        ]
+        lines += [f"Model call failed: {failure}" for failure in self.failed_batches]
+        if self.limit_reason:
+            lines.append(f"Model calls stopped: {self.limit_reason}")
+        if self.waiting:
+            lines.append(f"Waiting for the next run: {self.waiting}")
+        return lines
+
+
 def build_digest(
-    scored: Sequence[ScoredVacancy], reviewed: int, settings: DigestSettings
+    scored: Sequence[ScoredVacancy],
+    reviewed: int,
+    service: ServiceBlock,
+    settings: DigestSettings,
 ) -> Digest:
     """`reviewed` is how many vacancies the models looked at, dropped by triage or scored."""
     matches = sorted(
@@ -31,9 +63,6 @@ def build_digest(
         key=lambda item: item.result.score,
         reverse=True,
     )
-    if not matches:
-        text = f"No new matches ({reviewed} reviewed)"
-        return Digest(f"{text}\n", [text], [])
     listed = matches[: settings.max_items]
     counts = [
         (len(matches) - len(listed), "not shown"),
@@ -41,10 +70,19 @@ def build_digest(
     ]
     rest = "\n".join(f"{count} more {what}" for count, what in counts if count)
     footer = [rest] if rest else []
+    if not matches:
+        footer = [f"No new matches ({reviewed} reviewed)"]
+    lines = service.lines()
+    text = [item_text(item, MARKDOWN) for item in listed] + footer
+    if lines:
+        text.append("\n".join(service_lines(lines, MARKDOWN)))
+    messages = [item_message(item) for item in listed] + footer
+    short_lines = [cut(one_line(line), SERVICE_LINE_LENGTH) for line in lines]
+    # Many sources may fail at once: the block itself may not fit in a message.
+    messages += telegram.join_blocks(service_lines(short_lines, HTML), separator="\n")
     return Digest(
-        text="\n\n".join([item_text(item, MARKDOWN) for item in listed] + footer)
-        + "\n",
-        messages=telegram.join_blocks([item_message(item) for item in listed] + footer),
+        text="\n\n".join(text) + "\n",
+        messages=telegram.join_blocks(messages),
         listed=[item.vacancy.key for item in listed],
     )
 
@@ -73,6 +111,16 @@ class Markup:
 
 MARKDOWN = Markup("**{}**", escape_markdown, markdown_link)
 HTML = Markup("<b>{}</b>", telegram.escape, telegram.link)
+
+
+def service_lines(lines: Sequence[str], markup: Markup) -> list[str]:
+    """The service block, empty when there is nothing to say."""
+    if not lines:
+        return []
+    return [
+        markup.bold.format("⚙️ Service"),
+        *(f"- {markup.escape(one_line(line))}" for line in lines),
+    ]
 
 
 def item_text(item: ScoredVacancy, markup: Markup) -> str:

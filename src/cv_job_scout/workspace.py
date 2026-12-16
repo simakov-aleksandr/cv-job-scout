@@ -43,6 +43,10 @@ class Workspace:
         return self.folder / "data" / "cv-job-scout.db"
 
     @property
+    def lock_path(self) -> Path:
+        return self.folder / "data" / "run.lock"
+
+    @property
     def runs_dir(self) -> Path:
         return self.folder / "data" / "runs"
 

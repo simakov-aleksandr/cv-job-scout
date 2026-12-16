@@ -60,7 +60,7 @@ def test_a_vacancy_in_a_later_batch_is_offered_the_earlier_one(
     scout: Scout, product: dict[str, Any]
 ) -> None:
     (scout.folder / "cv-job-scout.toml").write_text(
-        "batch_size = 1\n", encoding="utf-8"
+        "batch_size = 1\nconcurrency = 1\n", encoding="utf-8"
     )
     add_mirror(scout, product)
 
@@ -113,7 +113,7 @@ def test_a_possible_duplicate_of_an_earlier_batch_is_offered_with_its_summary(
     scout: Scout, product: dict[str, Any]
 ) -> None:
     (scout.folder / "cv-job-scout.toml").write_text(
-        "batch_size = 1\n", encoding="utf-8"
+        "batch_size = 1\nconcurrency = 1\n", encoding="utf-8"
     )
     add_mirror(scout, product)
 
@@ -128,7 +128,7 @@ def test_a_possible_duplicate_whose_batch_failed_is_offered_with_its_whole_text(
     scout: Scout, product: dict[str, Any]
 ) -> None:
     (scout.folder / "cv-job-scout.toml").write_text(
-        "batch_size = 1\n", encoding="utf-8"
+        "batch_size = 1\nconcurrency = 1\n", encoding="utf-8"
     )
     # The start of the text may be the same in every vacancy of the company.
     product["descriptionPlain"] = "About us. " * 1000 + "The Payments team."

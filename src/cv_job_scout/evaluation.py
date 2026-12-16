@@ -35,6 +35,7 @@ class Evaluation:
     """The model calls of one run. `run_dir` keeps the prompts, and the input and output of every call.
 
     Both stages raise EvaluationError when the batch got no valid answer. An answer is taken whole or not at all.
+    `name` is the call's own: its files are named after it. Calls may run in several threads at once.
     """
 
     def __init__(
@@ -43,7 +44,6 @@ class Evaluation:
         self._workspace = workspace
         self._evaluator = evaluator
         self._run_dir = run_dir
-        self._calls: Counter[Stage] = Counter()
         self._reasons = [
             reason.id for reason in workspace.profile.all_rejection_reasons
         ]
@@ -57,6 +57,7 @@ class Evaluation:
 
     def triage(
         self,
+        name: str,
         vacancies: Sequence[Vacancy],
         possible_duplicates: Mapping[str, Sequence[PossibleDuplicate]],
     ) -> list[TriageResult]:
@@ -74,18 +75,18 @@ class Evaluation:
         answer = Answer[TriageResult]
         schema = answer_schema(answer, "reason", [*self._reasons, None])
         model = self._workspace.settings.models.triage
-        results = self._call("triage", model, schema, answer, shown)
+        results = self._call("triage", name, model, schema, answer, shown)
         reasons = [result.reason for result in results if result.reason is not None]
         check_declared("reason", reasons, self._reasons)
         check_offered(results, possible_duplicates)
         return results
 
-    def score(self, vacancies: Sequence[Vacancy]) -> list[ScoreResult]:
+    def score(self, name: str, vacancies: Sequence[Vacancy]) -> list[ScoreResult]:
         shown = [shown_fields(vacancy) for vacancy in vacancies]
         answer = Answer[ScoreResult]
         schema = answer_schema(answer, "resume", self._resumes)
         model = self._workspace.settings.models.score
-        results = self._call("score", model, schema, answer, shown)
+        results = self._call("score", name, model, schema, answer, shown)
         check_declared("resume", [result.resume for result in results], self._resumes)
         return results
 
@@ -95,16 +96,16 @@ class Evaluation:
     def _call[Result: (TriageResult, ScoreResult)](
         self,
         stage: Stage,
+        name: str,
         model: str,
         schema: dict[str, Any],
         answer_type: type[Answer[Result]],
         vacancies: Sequence[dict[str, Any]],
     ) -> list[Result]:
-        self._calls[stage] += 1
-        name = f"{stage}-{self._calls[stage]:02}"
         batch = to_json({"vacancies": vacancies})
         self._keep(f"{name}-input.json", batch)
-        call = ModelCall(stage, model, self._prompt_file(stage), schema, batch)
+        timeout = self._workspace.settings.model_timeout
+        call = ModelCall(stage, model, self._prompt_file(stage), schema, batch, timeout)
         answer = self._evaluator.evaluate(call)
         self._keep(f"{name}-output.json", to_json(answer))
         try:

@@ -5,7 +5,12 @@ from typing import Any
 
 import pytest
 
-from cv_job_scout.evaluator import ClaudeEvaluator, EvaluationError, ModelCall
+from cv_job_scout.evaluator import (
+    ClaudeEvaluator,
+    EvaluationError,
+    ModelCall,
+    SubscriptionLimitError,
+)
 from tests.conftest import FIXTURES
 
 # Stands in for the `claude` binary: writes down how it was called and answers with the recorded output.
@@ -32,7 +37,7 @@ class StubClaude:
         (self.folder / "exit-code").write_text(str(exit_code), encoding="utf-8")
         command = (sys.executable, str(self.folder / "claude.py"))
         call = ModelCall(
-            "triage", "haiku", self.folder / "triage-prompt.md", SCHEMA, BATCH
+            "triage", "haiku", self.folder / "triage-prompt.md", SCHEMA, BATCH, 30
         )
         return ClaudeEvaluator(cwd=self.folder, command=command).evaluate(call)
 
@@ -119,10 +124,55 @@ def test_an_unusable_output_fails_the_call_with_its_reason(
         claude.evaluate(stdout, exit_code)
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "You've hit your limit · resets 6pm",
+        "You've hit your weekly limit · resets Oct 12, 9am",
+        "5-hour limit reached ∙ resets 3pm",
+        "Claude AI usage limit reached|1760000000",
+        "You've hit your monthly spend limit · /usage-credits to raise it",
+        "You've reached your Fable limit for this week",
+        "You're out of usage credits · /usage-credits to buy more",
+        "You're out of extra usage",
+    ],
+)
+@pytest.mark.parametrize("as_json", [True, False])
+def test_a_spent_subscription_is_told_apart(
+    claude: StubClaude, message: str, as_json: bool
+) -> None:
+    output = {"type": "result", "is_error": True, "result": message}
+
+    with pytest.raises(SubscriptionLimitError) as raised:
+        claude.evaluate(json.dumps(output) if as_json else message, 1)
+
+    assert message in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Server is temporarily limiting requests (not your usage limit)",
+        "Context limit reached · /compact or /clear to continue",
+    ],
+)
+def test_another_limit_is_no_spent_subscription(
+    claude: StubClaude, message: str
+) -> None:
+    output = {"is_error": True, "result": message}
+
+    with pytest.raises(EvaluationError) as raised:
+        claude.evaluate(json.dumps(output), 1)
+
+    assert not isinstance(raised.value, SubscriptionLimitError)
+
+
 def test_a_missing_claude_is_named(tmp_path: Path) -> None:
     evaluator = ClaudeEvaluator(cwd=tmp_path, command=(str(tmp_path / "no-claude"),))
 
     with pytest.raises(EvaluationError, match="install Claude Code"):
         evaluator.evaluate(
-            ModelCall("triage", "haiku", tmp_path / "triage-prompt.md", SCHEMA, BATCH)
+            ModelCall(
+                "triage", "haiku", tmp_path / "triage-prompt.md", SCHEMA, BATCH, 30
+            )
         )

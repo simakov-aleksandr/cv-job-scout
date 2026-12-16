@@ -54,11 +54,11 @@ def fits(message: str) -> bool:
     return len(visible.encode("utf-16-le")) // 2 <= MESSAGE_LIMIT
 
 
-def join_blocks(blocks: list[str]) -> list[str]:
+def join_blocks(blocks: list[str], separator: str = "\n\n") -> list[str]:
     """The blocks in as few messages as they fit in, in order. A block is never split."""
     messages: list[str] = []
     for block in blocks:
-        if messages and fits(joined := f"{messages[-1]}\n\n{block}"):
+        if messages and fits(joined := f"{messages[-1]}{separator}{block}"):
             messages[-1] = joined
         else:
             messages.append(block)
