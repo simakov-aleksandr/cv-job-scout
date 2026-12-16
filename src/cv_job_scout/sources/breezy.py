@@ -44,6 +44,13 @@ def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
     ]
 
 
+def fetch_company(http: httpx.Client, board: Board) -> str | None:
+    response = http.get(BOARD_URL.format(slug=board.slug))
+    response.raise_for_status()
+    jobs = response.json()
+    return jobs[0]["company"].get("name") if jobs else None
+
+
 def fetch_page(http: httpx.Client, url: str) -> str:
     response = http.get(url)
     response.raise_for_status()

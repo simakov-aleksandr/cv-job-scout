@@ -11,6 +11,7 @@ from cv_job_scout.sources.config import Board
 from cv_job_scout.sources.html_text import html_to_text, join_sections
 
 BOARD_URL = "https://{slug}.bamboohr.com/careers/list"
+COMPANY_URL = "https://{slug}.bamboohr.com/careers/company-info"
 # The vacancy's page. Its data is at <page>/detail.
 JOB_PAGE = "https://{slug}.bamboohr.com/careers/{id}"
 # `locationType`. No other values were seen on live boards.
@@ -24,6 +25,12 @@ def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
         normalize(board, opening, fetch_details(http, job_page(board, opening)))
         for opening in response.json()["result"]
     ]
+
+
+def fetch_company(http: httpx.Client, board: Board) -> str | None:
+    response = http.get(COMPANY_URL.format(slug=board.slug))
+    response.raise_for_status()
+    return response.json()["result"].get("name")
 
 
 def fetch_details(http: httpx.Client, page: str) -> dict[str, Any]:

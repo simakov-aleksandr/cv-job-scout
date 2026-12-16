@@ -19,6 +19,8 @@
 # company    the employer's name, as the digest shows it
 # frequency  "every_run" (default) or "daily": only the first run of the day reads the board
 # enabled    true (default) or false
+#
+# `cv-job-scout sources add <url>` adds a table from a link to the board or to any vacancy on it.
 
 # [[board]]
 # adapter = "ashby"

@@ -96,6 +96,17 @@ def load_workspace(folder: Path) -> Workspace:
     return Workspace(folder, settings, profile, sources, resume_texts)
 
 
+def load_sources(folder: Path) -> tuple[Settings, Sources]:
+    """Only the settings and the sources: the rest of the workspace may be incomplete. Raises WorkspaceError."""
+    check_is_workspace(folder)
+    problems: list[str] = []
+    settings = read_toml(folder, SETTINGS_FILE, Settings, problems)
+    sources = read_toml(folder, SOURCES_FILE, Sources, problems)
+    if settings is None or sources is None:
+        raise WorkspaceError(problems)
+    return settings, sources
+
+
 def read_toml[Model: BaseModel](
     folder: Path, name: str, model: type[Model], problems: list[str]
 ) -> Model | None:

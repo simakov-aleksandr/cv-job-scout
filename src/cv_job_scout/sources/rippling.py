@@ -32,6 +32,17 @@ def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
     ]
 
 
+def fetch_company(http: httpx.Client, board: Board) -> str | None:
+    """The company is named only in a vacancy's own answer."""
+    board_url = BOARD_URL.format(slug=board.slug)
+    response = http.get(board_url)
+    response.raise_for_status()
+    jobs = response.json()
+    if not jobs:
+        return None
+    return fetch_details(http, f"{board_url}/{jobs[0]['uuid']}").get("companyName")
+
+
 def fetch_details(http: httpx.Client, url: str) -> dict[str, Any]:
     response = http.get(url)
     response.raise_for_status()

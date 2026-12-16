@@ -33,6 +33,12 @@ def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
     ]
 
 
+def fetch_company(http: httpx.Client, board: Board) -> str | None:
+    response = http.get(BOARD_URL.format(slug=board.slug))
+    response.raise_for_status()
+    return parse_feed(response.content, "rss").findtext("channel/title")
+
+
 def normalize(board: Board, item: Element) -> Vacancy:
     url = required_text(item, "link")
     job = JOB_PATH.fullmatch(urlsplit(url).path)

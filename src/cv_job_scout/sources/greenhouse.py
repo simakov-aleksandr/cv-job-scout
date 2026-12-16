@@ -12,7 +12,8 @@ from cv_job_scout.models import Vacancy
 from cv_job_scout.sources.config import Board
 from cv_job_scout.sources.html_text import html_to_text
 
-BOARD_URL = "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"
+COMPANY_URL = "https://boards-api.greenhouse.io/v1/boards/{slug}"
+BOARD_URL = f"{COMPANY_URL}/jobs"
 
 
 def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
@@ -25,6 +26,12 @@ def fetch_vacancy(http: httpx.Client, board: Board, vacancy_id: str) -> Vacancy:
     response = http.get(f"{BOARD_URL.format(slug=board.slug)}/{vacancy_id}")
     response.raise_for_status()
     return normalize(board, response.json())
+
+
+def fetch_company(http: httpx.Client, board: Board) -> str | None:
+    response = http.get(COMPANY_URL.format(slug=board.slug))
+    response.raise_for_status()
+    return response.json().get("name")
 
 
 def normalize(board: Board, job: dict[str, Any]) -> Vacancy:
