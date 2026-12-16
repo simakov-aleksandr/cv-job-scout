@@ -1,6 +1,7 @@
 """The `cv-job-scout` command."""
 
 import argparse
+import io
 import sys
 import traceback
 from collections.abc import Callable
@@ -62,6 +63,7 @@ def main(
     """Run one command and return the exit code: 0 done, 1 something failed on the way or `validate` found problems,
     2 not started.
     """
+    escape_unprintable_output()
     args = build_parser().parse_args(argv)
     machine = machine or this_machine()
     if args.command == "init":
@@ -89,6 +91,15 @@ def main(
             now,
             send=not args.no_send,
         )
+
+
+def escape_unprintable_output() -> None:
+    """Let no command fail over a character that the output's encoding lacks, as a redirected one on Windows may.
+
+    stderr already escapes such characters by itself.
+    """
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
 
 
 def build_parser() -> argparse.ArgumentParser:
