@@ -82,7 +82,8 @@ class Store:
     ) -> None:
         """Record a successful poll. New vacancies are added with the status they come with.
 
-        A dropped vacancy or a duplicate whose decision fields have changed is written anew and is new again.
+        A vacancy that is queued, dropped or a duplicate is written anew when its decision fields have changed.
+        A dropped one or a duplicate is also new again.
         """
         by_key: dict[str, Vacancy] = {}
         for vacancy in listed:
@@ -107,24 +108,30 @@ class Store:
                 ],
             )
             for stored in self._vacancies(
-                "source = ? AND status IN ('filtered', 'triaged_out', 'duplicate')",
+                "source = ? AND status IN ('new', 'carried_over', 'triaged', 'filtered', 'triaged_out', 'duplicate')",
                 source,
             ):
                 vacancy = by_key.get(stored.key)
                 if vacancy and has_changed(stored, vacancy):
-                    self._renew(stored, vacancy)
+                    self._refresh(stored, vacancy)
 
-    def _renew(self, stored: Vacancy, listed: Vacancy) -> None:
-        """Replace what is stored with what the source lists now and queue the vacancy for triage again."""
+    def _refresh(self, stored: Vacancy, listed: Vacancy) -> None:
+        """Replace what is stored with what the source lists now. A vacancy out of the queue goes back to triage."""
+        is_queued = stored.status in ("new", "carried_over", "triaged")
         published = [v.published_at for v in (stored, listed) if v.published_at]
         # A date that moved back or went missing is no news: the latest one known stays.
-        fresh = listed.model_copy(update={"published_at": max(published, default=None)})
+        fresh = listed.model_copy(
+            update={
+                "published_at": max(published, default=None),
+                "status": stored.status if is_queued else "new",
+            }
+        )
         self._connection.execute(
             """
             UPDATE vacancies
             SET url = :url, company = :company, title = :title, roles = :roles, location = :location,
                 is_remote = :is_remote, workplace_type = :workplace_type, published_at = :published_at,
-                text = :text, salary = :salary, status = 'new', hard_condition = NULL, duplicate_of = NULL
+                text = :text, salary = :salary, status = :status, hard_condition = NULL, duplicate_of = NULL
             WHERE key = :key
             """,
             vacancy_row(fresh),
@@ -165,7 +172,7 @@ class Store:
     def judged(self) -> list[Vacancy]:
         """The vacancies a model judged or the candidate saw: the ones a new vacancy may be a duplicate of.
 
-        Not the ones code dropped, so a copy of a vacancy that was too old is evaluated on its own.
+        Not the ones code dropped, so a vacancy republished after an earlier one was too old is evaluated on its own.
         """
         return self._vacancies(
             "status IN ('triaged_out', 'triaged', 'scored', 'notified')"

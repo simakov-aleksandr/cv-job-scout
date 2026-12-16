@@ -116,7 +116,7 @@ class TriageResult(BaseModel):
 
     @property
     def duplicate_of(self) -> str | None:
-        """The key of the vacancy it repeats."""
+        """The key of the earlier vacancy."""
         return next(
             (check.key for check in self.duplicates if check.decision == "duplicate"),
             None,

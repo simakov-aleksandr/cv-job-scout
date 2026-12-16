@@ -20,13 +20,13 @@ TEXT_LIMIT = 1500
 
 
 def find_possible_duplicates(
-    candidates: Sequence[Vacancy],
+    queue: Sequence[Vacancy],
     judged: Sequence[Vacancy],
     summaries: Mapping[str, str],
 ) -> dict[str, list[PossibleDuplicate]]:
-    """By the key of each candidate, the vacancies it may repeat: judged ones and the candidates before it.
+    """By the key of each queued vacancy, its possible duplicates: judged vacancies and the queued ones before it.
 
-    A candidate is never offered a later one, so two copies in one run cannot drop each other. `summaries` are
+    None is offered a later one, so two vacancies of one run cannot drop each other. `summaries` are
     triage's, by the key of a judged vacancy.
     """
     earlier: defaultdict[str, list[tuple[Vacancy, PossibleDuplicate]]] = defaultdict(
@@ -37,16 +37,16 @@ def find_possible_duplicates(
             (vacancy, as_possible_duplicate(vacancy, summaries[vacancy.key]))
         )
     found: dict[str, list[PossibleDuplicate]] = {}
-    for candidate in candidates:
-        company = normalize_company(candidate.company)
+    for queued in queue:
+        company = normalize_company(queued.company)
         # Without a company there is no telling whose role it is.
         same_company = earlier[company] if company else []
-        found[candidate.key] = [
+        found[queued.key] = [
             shown
             for vacancy, shown in same_company
-            if have_similar_titles(vacancy, candidate)
+            if have_similar_titles(vacancy, queued)
         ]
-        same_company.append((candidate, as_possible_duplicate(candidate, None)))
+        same_company.append((queued, as_possible_duplicate(queued, None)))
     return found
 
 

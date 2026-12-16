@@ -138,9 +138,9 @@ def evaluate(
     evaluation = Evaluation(workspace, evaluator, workspace.runs_dir / str(run_id))
     size = workspace.settings.batch_size
 
-    candidates = store.awaiting_triage()
+    queue = store.awaiting_triage()
     possible_duplicates = find_possible_duplicates(
-        candidates, store.judged(), store.summaries()
+        queue, store.judged(), store.summaries()
     )
 
     def triage(batch: Sequence[Vacancy]) -> None:
@@ -149,7 +149,7 @@ def evaluate(
     def score(batch: Sequence[Vacancy]) -> None:
         store.add_score_results(run_id, evaluation.score(batch))
 
-    failures = in_batches("triage", triage, candidates, size)
+    failures = in_batches("triage", triage, queue, size)
     return failures + in_batches("score", score, store.awaiting_score(), size)
 
 

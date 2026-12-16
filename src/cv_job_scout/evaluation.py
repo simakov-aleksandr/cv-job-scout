@@ -60,7 +60,7 @@ class Evaluation:
         vacancies: Sequence[Vacancy],
         possible_duplicates: Mapping[str, Sequence[PossibleDuplicate]],
     ) -> list[TriageResult]:
-        """`possible_duplicates` are by the key of the vacancy that may repeat them."""
+        """`possible_duplicates` are by the key of the vacancy they are offered for."""
         shown = [
             shown_fields(vacancy)
             | {

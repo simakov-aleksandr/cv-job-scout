@@ -48,8 +48,12 @@ _Avoid_: original, apply link, primary source
 A vacancy already met in this or another source: same company, same title, same role content. The same title in different teams of one company is not a duplicate.
 _Avoid_: copy, repeat
 
+**Possible duplicate**:
+An earlier vacancy of the same company with a similar title. Code finds it, and triage decides whether the new vacancy is its duplicate. A vacancy dropped by a hard condition is never one.
+_Avoid_: original, candidate
+
 **Seen vacancy**:
-A vacancy that has already been evaluated, with any outcome, including being dropped. It does not appear in a digest again. One exception: a source lists a vacancy that was dropped or found to be a duplicate again, and its decision fields have changed (title, company, location, remote, salary, or a publication date moved forward). It then stops being seen and goes to triage again.
+A vacancy that has already been evaluated, with any outcome, including being dropped. It does not appear in a digest again. There are two exceptions. A duplicate stops being seen when a hard condition drops the vacancy it duplicates. The other: a source lists a vacancy that was dropped or found to be a duplicate again, and its decision fields have changed (title, company, location, remote, salary, or a publication date moved forward). It then stops being seen and goes to triage again.
 _Avoid_: processed, old
 
 ### Evaluation

@@ -30,7 +30,7 @@ def product(ashby_linear: dict[str, Any]) -> dict[str, Any]:
 
 
 def add_mirror(scout: Scout, *jobs: dict[str, Any]) -> None:
-    """Adds the mirror after Linear's board, with copies of the jobs."""
+    """Adds the mirror after Linear's board, listing the same jobs."""
     with (scout.folder / "sources.toml").open("a", encoding="utf-8") as file:
         file.write(MIRROR)
     scout.boards.answers[MIRROR_BOARD] = {"jobs": copy.deepcopy(list(jobs))}
@@ -43,7 +43,7 @@ def offered_keys(scout: Scout) -> dict[str, list[str]]:
     }
 
 
-def test_the_second_copy_of_a_role_in_one_run_is_dropped_as_a_duplicate(
+def test_the_second_listing_of_a_role_in_one_run_is_dropped_as_a_duplicate(
     scout: Scout, product: dict[str, Any]
 ) -> None:
     add_mirror(scout, product)
@@ -56,7 +56,7 @@ def test_the_second_copy_of_a_role_in_one_run_is_dropped_as_a_duplicate(
     assert scout.statuses() == {EU_PRODUCT: "scored", MIRRORED_PRODUCT: "duplicate"}
 
 
-def test_a_copy_in_a_later_batch_is_offered_the_first_one(
+def test_a_vacancy_in_a_later_batch_is_offered_the_earlier_one(
     scout: Scout, product: dict[str, Any]
 ) -> None:
     (scout.folder / "cv-job-scout.toml").write_text(
@@ -69,7 +69,7 @@ def test_a_copy_in_a_later_batch_is_offered_the_first_one(
     assert offered_keys(scout) == {EU_PRODUCT: [], MIRRORED_PRODUCT: [EU_PRODUCT]}
 
 
-def test_a_copy_of_a_vacancy_from_an_earlier_digest_is_not_shown_again(
+def test_a_duplicate_of_a_vacancy_from_an_earlier_digest_is_not_shown(
     scout: Scout, product: dict[str, Any]
 ) -> None:
     scout.evaluator.scores = {EU_PRODUCT: 90, MIRRORED_PRODUCT: 90}
@@ -110,7 +110,7 @@ def test_a_vacancy_of_the_same_run_is_offered_with_the_start_of_its_text(
     assert offered["text"] == "a" * 1500
 
 
-def test_a_copy_triage_rejects_as_well_is_a_duplicate(
+def test_a_duplicate_that_triage_rejects_as_well_is_a_duplicate(
     scout: Scout, product: dict[str, Any]
 ) -> None:
     add_mirror(scout, product)
@@ -141,7 +141,7 @@ def test_the_same_title_in_another_team_is_scored_unless_it_is_surely_a_duplicat
     assert scout.evaluator.keys("score") == [[EU_FULLSTACK, NA_FULLSTACK, EU_PRODUCT]]
 
 
-def test_a_republished_copy_of_a_vacancy_filtered_as_too_old_is_evaluated_on_its_own(
+def test_a_vacancy_republished_after_an_earlier_one_was_too_old_is_evaluated_on_its_own(
     scout: Scout, product: dict[str, Any]
 ) -> None:
     fresh = copy.deepcopy(product)
@@ -362,7 +362,7 @@ def test_a_vacancy_listed_twice_with_other_fields_is_not_a_changed_one(
     assert scout.evaluator.calls == []
 
 
-def test_a_duplicate_is_evaluated_on_its_own_once_its_original_is_filtered_unscored(
+def test_a_duplicate_is_evaluated_on_its_own_once_the_earlier_vacancy_is_filtered_unscored(
     scout: Scout, product: dict[str, Any]
 ) -> None:
     add_mirror(scout, product | LATER)
@@ -373,7 +373,7 @@ def test_a_duplicate_is_evaluated_on_its_own_once_its_original_is_filtered_unsco
     assert scout.statuses() == {EU_PRODUCT: "triaged", MIRRORED_PRODUCT: "duplicate"}
     scout.evaluator.failing = set()
     scout.evaluator.calls.clear()
-    # The original is older than seven days by now, its republished copy is not.
+    # The earlier vacancy is older than seven days by now, the republished one is not.
     scout.clock.current += timedelta(days=5)
 
     scout.run()
@@ -394,3 +394,35 @@ def test_a_duplicate_of_a_filtered_vacancy_has_to_pass_the_hard_conditions_too(
     scout.run()
 
     assert set(scout.statuses().values()) == {"filtered"}
+
+
+def test_a_vacancy_waiting_for_its_score_gets_the_fields_its_source_lists_now(
+    scout: Scout, product: dict[str, Any]
+) -> None:
+    scout.evaluator.failing = {"score"}
+    scout.run()
+    scout.evaluator.failing = set()
+    scout.evaluator.calls.clear()
+    product |= salary(90000)
+
+    scout.run()
+
+    vacancy = scout.vacancies()[EU_PRODUCT]
+    assert vacancy.salary is not None
+    assert vacancy.status == "scored"
+    # It has passed triage already.
+    assert scout.evaluator.keys("triage") == []
+
+
+def test_a_vacancy_waiting_for_its_score_is_not_too_old_once_republished(
+    scout: Scout, product: dict[str, Any]
+) -> None:
+    scout.evaluator.failing = {"score"}
+    scout.run()
+    scout.evaluator.failing = set()
+    scout.clock.current += timedelta(days=10)
+    product["publishedAt"] = scout.clock.current.isoformat()
+
+    scout.run()
+
+    assert scout.statuses() == {EU_PRODUCT: "scored"}
