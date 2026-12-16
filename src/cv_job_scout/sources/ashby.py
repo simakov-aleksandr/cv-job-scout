@@ -13,15 +13,24 @@ SALARY_PERIODS: dict[str, SalaryPeriod] = {"1 MONTH": "month", "1 YEAR": "year"}
 
 
 def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
+    return [
+        normalize(board, job)
+        for job in fetch_jobs(http, board)
+        if job.get("isListed", True)
+    ]
+
+
+def fetch_with_unlisted(http: httpx.Client, board: Board) -> list[Vacancy]:
+    """The vacancies that open only by a link, too."""
+    return [normalize(board, job) for job in fetch_jobs(http, board)]
+
+
+def fetch_jobs(http: httpx.Client, board: Board) -> list[dict[str, Any]]:
     response = http.get(
         BOARD_URL.format(slug=board.slug), params={"includeCompensation": "true"}
     )
     response.raise_for_status()
-    return [
-        normalize(board, job)
-        for job in response.json()["jobs"]
-        if job.get("isListed", True)
-    ]
+    return response.json()["jobs"]
 
 
 def normalize(board: Board, job: dict[str, Any]) -> Vacancy:

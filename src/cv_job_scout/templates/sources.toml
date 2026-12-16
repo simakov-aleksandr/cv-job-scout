@@ -1,4 +1,4 @@
-# Where vacancies come from: company boards and aggregators.
+# Where vacancies come from: company boards, aggregators and Telegram channels.
 
 # One [[board]] table per company board.
 #
@@ -20,7 +20,8 @@
 # frequency  "every_run" (default) or "daily": only the first run of the day reads the board
 # enabled    true (default) or false
 #
-# `cv-job-scout sources add <url>` adds a table from a link to the board or to any vacancy on it.
+# `cv-job-scout sources add <url>` adds a table from a link to the board or to any vacancy on it,
+# and a [[telegram]] table from a link to a channel.
 
 # [[board]]
 # adapter = "ashby"
@@ -60,3 +61,11 @@ params = { q = "software engineer", sort = "recent" }
 # adapter = "himalayas"
 # label = "ai"
 # params = { q = "ai engineer", sort = "recent" }
+
+# Telegram channels that post vacancies, read through their public preview without login. One [[telegram]] table each.
+#
+# channel  the channel's name: t.me/<channel>
+# enabled  true (default) or false
+
+# [[telegram]]
+# channel = "acme_jobs"

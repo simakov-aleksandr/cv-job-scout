@@ -1,12 +1,14 @@
 # Run settings. Everything here is optional: a commented-out line shows the default.
 
-# Vacancies per model call.
+# Vacancies, or Telegram posts, per model call.
 # batch_size = 10
-# Seconds to read one source, a board or an aggregator. One that takes longer is reported as failed and does not hold up the run.
+# Seconds to read one source, a board, an aggregator or a Telegram channel. One that takes longer is reported as failed and does not hold up the run.
 # source_timeout = 600
 
 # Models, as aliases or full ids that `claude --model` accepts.
 # [models]
+# Finds the vacancies in the posts of Telegram channels.
+# posts = "haiku"
 # Triage reads every new vacancy and drops the ones that clearly do not fit.
 # triage = "haiku"
 # Scoring reads only what passed triage.

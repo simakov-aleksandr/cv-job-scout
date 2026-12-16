@@ -11,7 +11,7 @@ import httpx
 
 from cv_job_scout.evaluator import ClaudeEvaluator, Evaluator
 from cv_job_scout.pipeline import run
-from cv_job_scout.sources.adding import NotAddedError, add_board
+from cv_job_scout.sources.adding import NotAddedError, add_source
 from cv_job_scout.telegram import (
     MissingSecretsError,
     TelegramBot,
@@ -103,9 +103,10 @@ def build_parser() -> argparse.ArgumentParser:
     add_workspace_option(test)
     sources = commands.add_parser("sources", help="change the workspace's sources")
     add = sources.add_subparsers(dest="action", required=True).add_parser(
-        "add", help="check that a company's board answers and add it to sources.toml"
+        "add",
+        help="check that a company's board or a Telegram channel answers and add it to sources.toml",
     )
-    add.add_argument("url", help="the board, or any vacancy on it")
+    add.add_argument("url", help="the board or any vacancy on it, or t.me/<channel>")
     add.add_argument(
         "--company",
         type=company_name,
@@ -114,7 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument(
         "--force",
         action="store_true",
-        help="add the board even if it does not answer or has no vacancies",
+        help="add the source even if it does not answer or is empty",
     )
     add_workspace_option(add)
     return parser
@@ -219,7 +220,7 @@ def sources_add_command(
     folder: Path, http: httpx.Client, url: str, company: str | None, *, force: bool
 ) -> int:
     try:
-        print(add_board(folder, http, url, company, force=force))
+        print(add_source(folder, http, url, company, force=force))
     except WorkspaceError as error:
         print(error, file=sys.stderr)
         return 2

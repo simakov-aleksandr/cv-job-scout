@@ -5,7 +5,7 @@ from contextlib import contextmanager
 
 import httpx
 
-from cv_job_scout.models import Vacancy
+from cv_job_scout.models import Post, Vacancy
 from cv_job_scout.sources import (
     ashby,
     bamboohr,
@@ -15,12 +15,14 @@ from cv_job_scout.sources import (
     greenhouse,
     himalayas,
     hn,
+    job_posting,
     lever,
     personio,
     recruitee,
     remotive,
     rippling,
     teamtailor,
+    telegram_channel,
     workable,
 )
 from cv_job_scout.sources.config import (
@@ -29,6 +31,7 @@ from cv_job_scout.sources.config import (
     Board,
     BoardAdapter,
     Source,
+    TelegramChannel,
 )
 from cv_job_scout.sources.deadline import with_deadline
 
@@ -91,19 +94,49 @@ def fetch(http: httpx.Client, source: Source, timeout: float) -> list[Vacancy]:
         raise SourceError(failure_reason(error)) from error
 
 
-def fetch_vacancy(http: httpx.Client, board: Board, vacancy_id: str) -> Vacancy | None:
+def fetch_posts(
+    http: httpx.Client, channel: TelegramChannel, timeout: float
+) -> list[Post]:
+    """The channel's latest posts, oldest first. Raises SourceError."""
+    with any_failure_as_source_error():
+        return telegram_channel.fetch(with_deadline(http, timeout), channel)
+
+
+def fetch_page(http: httpx.Client, url: str, key: str, timeout: float) -> Vacancy:
+    """The vacancy that a web page describes in its JSON-LD. Raises SourceError."""
+    with any_failure_as_source_error():
+        response = with_deadline(http, timeout).get(url, follow_redirects=True)
+        response.raise_for_status()
+        return job_posting.read_page(response.text, key, url)
+
+
+def fetch_with_unlisted(
+    http: httpx.Client, board: Board, timeout: float
+) -> list[Vacancy]:
+    """The vacancies of an Ashby board, the ones that open only by a link too; none if there is no such board.
+
+    Raises SourceError.
+    """
+    try:
+        return ashby.fetch_with_unlisted(with_deadline(http, timeout), board)
+    except Exception as error:
+        if is_not_found(error):
+            return []
+        raise SourceError(failure_reason(error)) from error
+
+
+def fetch_vacancy(
+    http: httpx.Client, board: Board, vacancy_id: str, timeout: float
+) -> Vacancy | None:
     """One vacancy of a board in VACANCY_READERS, with the key the board's listing gives it; None if it is closed.
 
     Raises SourceError when the board could not be read.
     """
     read = VACANCY_READERS[board.adapter]
     try:
-        return read(http, board, vacancy_id)
+        return read(with_deadline(http, timeout), board, vacancy_id)
     except Exception as error:
-        if (
-            isinstance(error, httpx.HTTPStatusError)
-            and error.response.status_code == httpx.codes.NOT_FOUND
-        ):
+        if is_not_found(error):
             return None
         raise SourceError(failure_reason(error)) from error
 
@@ -129,6 +162,13 @@ def any_failure_as_source_error() -> Generator[None]:
         yield
     except Exception as error:
         raise SourceError(failure_reason(error)) from error
+
+
+def is_not_found(error: Exception) -> bool:
+    return (
+        isinstance(error, httpx.HTTPStatusError)
+        and error.response.status_code == httpx.codes.NOT_FOUND
+    )
 
 
 def failure_reason(error: Exception) -> str:

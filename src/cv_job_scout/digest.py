@@ -1,7 +1,7 @@
 """The digest: the best vacancies since the last one, as Markdown for the archive and HTML for Telegram."""
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from cv_job_scout import telegram
@@ -23,9 +23,20 @@ class Digest:
 
 
 def build_digest(
-    scored: Sequence[ScoredVacancy], reviewed: int, settings: DigestSettings
+    scored: Sequence[ScoredVacancy],
+    reviewed: int,
+    unread_links: Mapping[str, int],
+    settings: DigestSettings,
 ) -> Digest:
-    """`reviewed` is how many vacancies the models looked at, dropped by triage or scored."""
+    """`reviewed` is how many vacancies the models looked at, dropped by triage or scored.
+
+    `unread_links` are how many links of each Telegram channel could not be read.
+    """
+    service = [
+        f"⚠️ {channel}: {count} link{'' if count == 1 else 's'} not read"
+        for channel, count in unread_links.items()
+    ]
+    service_block = ["\n".join(service)] if service else []
     matches = sorted(
         (item for item in scored if item.result.score >= settings.threshold),
         key=lambda item: item.result.score,
@@ -33,14 +44,15 @@ def build_digest(
     )
     if not matches:
         text = f"No new matches ({reviewed} reviewed)"
-        return Digest(f"{text}\n", [text], [])
+        blocks = [text, *service_block]
+        return Digest("\n\n".join(blocks) + "\n", telegram.join_blocks(blocks), [])
     listed = matches[: settings.max_items]
     counts = [
         (len(matches) - len(listed), "not shown"),
         (len(scored) - len(matches), "below threshold"),
     ]
     rest = "\n".join(f"{count} more {what}" for count, what in counts if count)
-    footer = [rest] if rest else []
+    footer = ([rest] if rest else []) + service_block
     return Digest(
         text="\n\n".join([item_text(item, MARKDOWN) for item in listed] + footer)
         + "\n",
