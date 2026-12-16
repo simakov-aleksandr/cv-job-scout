@@ -526,3 +526,61 @@ def test_the_posts_prompt_is_generic(channel: Scout) -> None:
     assert call.model == "haiku"
     assert "[link 1]" in prompt
     assert "Lisbon" not in prompt
+
+
+def test_a_board_that_lists_a_dropped_vacancy_of_a_post_with_changes_makes_it_new(
+    channel: Scout, ashby_linear: dict[str, Any]
+) -> None:
+    [product] = [job for job in ashby_linear["jobs"] if EU_PRODUCT.endswith(job["id"])]
+    ashby_linear["jobs"] = [product]
+    channel.boards.answers[LINEAR_BOARD] = ashby_linear
+    link = f"https://jobs.ashbyhq.com/linear/{product['id']}"
+    publish(channel, post_html(1, "Linear", ("here", link)))
+    channel.evaluator.posts = {POST: [ROLE | {"link": 1, "company": "Linear"}]}
+    channel.evaluator.rejected = {EU_PRODUCT: "unwanted_domain"}
+    channel.run()
+    add_source(channel, SOURCES)
+    channel.run()
+    assert channel.statuses() == {EU_PRODUCT: "triaged_out"}
+
+    product["title"] = "Staff Product Engineer"
+    channel.evaluator.rejected = {}
+    channel.run()
+
+    assert channel.statuses() == {EU_PRODUCT: "scored"}
+    assert channel.vacancies()[EU_PRODUCT].title == "Staff Product Engineer"
+
+
+def test_what_only_the_post_says_is_no_change_of_a_dropped_vacancy(
+    channel: Scout,
+) -> None:
+    bare = {
+        name: value
+        for name, value in ACME_POSTING.items()
+        if name not in ("datePosted", "hiringOrganization")
+    }
+    channel.boards.answers[ACME_LINK] = page(bare)
+    publish(channel, post_html(1, "Acme", ("here", ACME_LINK)))
+    channel.evaluator.posts = {
+        POST: [ROLE | {"link": 1}],
+        f"{CHANNEL}:2": [ROLE | {"link": 1, "company": "Acme Inc."}],
+    }
+    channel.evaluator.rejected = {ACME_KEY: "unwanted_domain"}
+    channel.run()
+    channel.evaluator.rejected = {}
+    channel.clock.current += timedelta(days=1)
+    later = channel.clock.current
+    publish(channel, post_html(2, "Again", ("here", ACME_LINK), at=later))
+
+    channel.run()
+
+    assert channel.statuses() == {ACME_KEY: "triaged_out"}
+
+
+def test_a_vacancy_without_a_title_fails_the_batch(channel: Scout) -> None:
+    publish(channel, post_html(1, "Acme"))
+    channel.evaluator.posts = {POST: [ROLE | {"title": " "}]}
+
+    [failure] = channel.run().failures
+
+    assert failure.startswith("posts batch 1: results.0.vacancies.0.title: ")

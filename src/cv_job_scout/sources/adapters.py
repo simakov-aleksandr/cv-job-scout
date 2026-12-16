@@ -30,8 +30,8 @@ from cv_job_scout.sources.config import (
     AggregatorAdapter,
     Board,
     BoardAdapter,
-    Source,
     TelegramChannel,
+    VacancySource,
 )
 from cv_job_scout.sources.deadline import with_deadline
 
@@ -78,7 +78,7 @@ class SourceError(Exception):
     """The source could not be read. The message is a short reason."""
 
 
-def fetch(http: httpx.Client, source: Source, timeout: float) -> list[Vacancy]:
+def fetch(http: httpx.Client, source: VacancySource, timeout: float) -> list[Vacancy]:
     """The source's current vacancies. Raises SourceError, whatever went wrong.
 
     A source that is not read in `timeout` seconds, with all the requests it takes, has timed out.
@@ -117,12 +117,8 @@ def fetch_with_unlisted(
 
     Raises SourceError.
     """
-    try:
-        return ashby.fetch_with_unlisted(with_deadline(http, timeout), board)
-    except Exception as error:
-        if is_not_found(error):
-            return []
-        raise SourceError(failure_reason(error)) from error
+    limited = with_deadline(http, timeout)
+    return none_if_not_found(lambda: ashby.fetch_with_unlisted(limited, board)) or []
 
 
 def fetch_vacancy(
@@ -133,10 +129,19 @@ def fetch_vacancy(
     Raises SourceError when the board could not be read.
     """
     read = VACANCY_READERS[board.adapter]
+    limited = with_deadline(http, timeout)
+    return none_if_not_found(lambda: read(limited, board, vacancy_id))
+
+
+def none_if_not_found[Answer](read: Callable[[], Answer]) -> Answer | None:
+    """What was read, or None for a 404. Raises SourceError for any other failure."""
     try:
-        return read(with_deadline(http, timeout), board, vacancy_id)
+        return read()
     except Exception as error:
-        if is_not_found(error):
+        if (
+            isinstance(error, httpx.HTTPStatusError)
+            and error.response.status_code == httpx.codes.NOT_FOUND
+        ):
             return None
         raise SourceError(failure_reason(error)) from error
 
@@ -162,13 +167,6 @@ def any_failure_as_source_error() -> Generator[None]:
         yield
     except Exception as error:
         raise SourceError(failure_reason(error)) from error
-
-
-def is_not_found(error: Exception) -> bool:
-    return (
-        isinstance(error, httpx.HTTPStatusError)
-        and error.response.status_code == httpx.codes.NOT_FOUND
-    )
 
 
 def failure_reason(error: Exception) -> str:

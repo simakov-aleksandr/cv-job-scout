@@ -72,6 +72,9 @@ def test_a_vacancy_on_a_board_that_is_read_by_link(
         "https://vivid.jobs.personio.de/job/1234567",
         "https://ats.rippling.com/scentbird/jobs/22292490-1111-2222-3333-444455556666",
         "https://jobs.gem.com/bikky/am9icG9zdDq",
+        # Without the board's slug there is no asking its API.
+        "https://apply.workable.com/j/407973D643",
+        "https://acme.com/jobs/123-backend-engineer?location=Berlin",
     ],
 )
 def test_a_vacancy_s_page_elsewhere(url: str) -> None:
@@ -89,7 +92,6 @@ def test_a_vacancy_s_page_elsewhere(url: str) -> None:
         "https://job-boards.greenhouse.io/jetbrains",
         "https://jobs.eu.lever.co/pnlfin",
         "https://apply.workable.com/cloudlinux-1/",
-        "https://apply.workable.com/j/407973D643",
         "https://jobs.gem.com/bikky",
         "https://ats.rippling.com/scentbird/jobs",
         "https://mayflower.recruitee.com/",
@@ -164,7 +166,7 @@ def test_a_link_carries_the_role_its_text_names() -> None:
 @pytest.mark.parametrize(
     "url",
     [
-        "https://www.acme.com/careers/backend?utm_source=tg&ref=x",
+        "https://www.acme.com/careers/backend?utm_source=tg&gh_src=x",
         "http://acme.com/careers/backend/",
         "https://ACME.com/careers/backend/apply",
     ],
@@ -174,3 +176,14 @@ def test_links_to_one_page_have_one_key(url: str) -> None:
 
     assert link is not None
     assert link.page_key == "acme.com/careers/backend"
+
+
+def test_a_parameter_that_may_name_the_vacancy_stays_in_the_key() -> None:
+    first, second = (
+        vacancy_link(f"https://careers.acme.com/job-details?ref=REQ-{number}")
+        for number in (1, 2)
+    )
+
+    assert first is not None
+    assert second is not None
+    assert first.page_key != second.page_key

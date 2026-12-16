@@ -2,9 +2,8 @@
 
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
 
-from cv_job_scout.models import Post, PostVacancy, Vacancy
+from cv_job_scout.models import Post, PostOutcome, PostVacancy, Vacancy, VacancyStatus
 from cv_job_scout.sources.adapters import SourceError
 from cv_job_scout.sources.original_vacancy import OriginalVacancies
 from cv_job_scout.sources.vacancy_links import VacancyLink, vacancy_link
@@ -13,47 +12,50 @@ from cv_job_scout.sources.vacancy_links import VacancyLink, vacancy_link
 LINK_MARK = re.compile(r"[ \t]*\[link \d+\]")
 
 
-@dataclass
-class ReadPost:
-    vacancies: list[Vacancy] = field(default_factory=list)
-    # Keys of the vacancies seen before, which were not read again.
-    seen: list[str] = field(default_factory=list)
-    unread_links: int = 0
+# A vacancy with one of these may be triaged again if it has changed, so its link is read again.
+DROPPED: frozenset[VacancyStatus] = frozenset({"filtered", "triaged_out", "duplicate"})
 
 
-def read_post(
+def read_links(
     post: Post,
     parsed: Sequence[PostVacancy],
-    originals: OriginalVacancies,
-    is_seen: Callable[[str], bool],
-) -> ReadPost:
-    """`parsed` is what the model found in the post."""
-    result = ReadPost()
+    original_vacancies: OriginalVacancies,
+    find_stored: Callable[[str], Vacancy | None],
+) -> PostOutcome:
+    """`parsed` is what the model found in the post. `find_stored` gives the vacancy known by a key."""
+    vacancies: list[Vacancy] = []
+    seen: list[str] = []
+    unread_links = 0
     taken: set[str] = set()
     for number, found in enumerate(parsed, start=1):
         in_post = vacancy_of_post(post, number, found)
         link = post_link(post, found)
-        key = originals.key(link) if link else None
+        key = original_vacancies.key(link) if link else None
         # A link that several roles share is the original vacancy of one of them at most.
         if link is None or key is None or key in taken:
-            result.vacancies.append(in_post)
+            vacancies.append(in_post)
             continue
         taken.add(key)
-        if is_seen(key):
-            result.seen.append(key)
+        stored = find_stored(key)
+        if stored and stored.status not in DROPPED:
+            seen.append(key)
             continue
         try:
-            original = originals.read(link)
+            original_vacancy = original_vacancies.read(link)
         except SourceError:
-            result.unread_links += 1
-            result.vacancies.append(in_post)
+            unread_links += 1
+            if stored:
+                seen.append(key)
+            else:
+                vacancies.append(in_post)
             continue
-        result.vacancies.append(
-            merged(original, in_post)
-            if original
-            else in_post.model_copy(update={"key": key, "status": "closed"})
-        )
-    return result
+        if original_vacancy:
+            vacancies.append(completed(original_vacancy, in_post, stored))
+        else:
+            vacancies.append(
+                in_post.model_copy(update={"key": key, "status": "closed"})
+            )
+    return PostOutcome(vacancies=vacancies, seen=seen, unread_links=unread_links)
 
 
 def post_link(post: Post, found: PostVacancy) -> VacancyLink | None:
@@ -67,8 +69,8 @@ def vacancy_of_post(post: Post, number: int, found: PostVacancy) -> Vacancy:
         key=f"{post.key}:{number}",
         source=post.source,
         url=post.links[found.link - 1].url if found.link else post.url,
-        company=found.company.strip(),
-        title=found.title.strip(),
+        company=found.company,
+        title=found.title,
         location=found.location,
         is_remote=found.is_remote,
         workplace_type=found.workplace_type,
@@ -78,13 +80,19 @@ def vacancy_of_post(post: Post, number: int, found: PostVacancy) -> Vacancy:
     )
 
 
-def merged(original: Vacancy, in_post: Vacancy) -> Vacancy:
-    """The original vacancy as the channel's, with what it does not say taken from the post."""
-    return original.model_copy(
+def completed(
+    original_vacancy: Vacancy, in_post: Vacancy, stored: Vacancy | None
+) -> Vacancy:
+    """The original vacancy as the channel's, with what it does not say taken from the post.
+
+    For a vacancy already stored it stays as it was: another post that words it differently is no change.
+    """
+    known = stored or in_post
+    return original_vacancy.model_copy(
         update={
             "source": in_post.source,
-            "company": original.company or in_post.company,
-            "published_at": original.published_at or in_post.published_at,
-            "text": original.text or in_post.text,
+            "company": original_vacancy.company or known.company,
+            "published_at": original_vacancy.published_at or known.published_at,
+            "text": original_vacancy.text or known.text,
         }
     )

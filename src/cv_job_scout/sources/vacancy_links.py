@@ -61,7 +61,7 @@ FILTER_PARAMS = frozenset(
 # A part of a path that only picks the site's language.
 LOCALE = re.compile(r"[a-z]{2}(?:[-_][a-z]{2})?", re.IGNORECASE)
 TRACKING_PARAM = re.compile(
-    r"utm_.*|ref|source|src|gh_src|lever-.*|trk|refid|trackingid", re.IGNORECASE
+    r"utm_.*|gh_src|lever-.*|trk|refid|trackingid", re.IGNORECASE
 )
 APPLY_STEP = re.compile(r"/(application|apply)$")
 # Words of a text that says where to go, not which role is there. Channels write in other languages too.
@@ -203,16 +203,25 @@ def is_vacancy_page(host: str, parts: SplitResult) -> bool:
     if params & EMBEDDED_VACANCY_PARAMS:
         return True
     segments = [segment.lower() for segment in parts.path.split("/") if segment]
+    # /jobs/123 is a vacancy whatever the query says.
+    is_numbered = (
+        len(segments) > 1
+        and segments[-2] in LISTING_SEGMENTS
+        and segments[-1][0].isdecimal()
+    )
     if (
-        params & FILTER_PARAMS
+        (params & FILTER_PARAMS and not is_numbered)
         or not segments
         or segments[-1] in LISTING_SEGMENTS
         or all(LOCALE.fullmatch(segment) for segment in segments)
     ):
         return False
     if host in PATH_HOSTS:
-        # The first part is the board's slug.
-        return PATH_HOSTS[host] not in VACANCY_PATHS and len(segments) > 1
+        # The first part is the board's slug, or /j/ in Workable's short links to a vacancy.
+        return len(segments) > 1 and (
+            PATH_HOSTS[host] not in VACANCY_PATHS
+            or (PATH_HOSTS[host] == "workable" and segments[0] == "j")
+        )
     return (
         CAREERS_HOST.match(host) is not None
         or BREEZY_VACANCY.fullmatch(f"{host}{parts.path.rstrip('/')}") is not None

@@ -11,6 +11,7 @@ from pathlib import Path
 from cv_job_scout.models import (
     HardCondition,
     Post,
+    PostOutcome,
     Run,
     RunStatus,
     ScoredVacancy,
@@ -24,6 +25,11 @@ from cv_job_scout.models import (
 # of a run that died before that are not lost.
 SINCE_LAST_DIGEST = (
     "run_id > (SELECT coalesce(max(id), 0) FROM runs WHERE status = 'done')"
+)
+
+# Vacancies that are written anew when a source lists them changed: queued, dropped and duplicates.
+REFRESHED: frozenset[VacancyStatus] = frozenset(
+    {"new", "carried_over", "triaged", "filtered", "triaged_out", "duplicate"}
 )
 
 # What a hard condition or triage may decide by, besides the publication date.
@@ -88,7 +94,7 @@ class Store:
         """
         with self._transaction():
             self._add_source(run_id, source, len(listed))
-            self._add_listed(source, listed, now)
+            self._add_listed(listed, now)
 
     def _add_source(self, run_id: int, source: str, fetched: int) -> None:
         self._connection.execute(
@@ -96,9 +102,7 @@ class Store:
             (run_id, source, fetched),
         )
 
-    def _add_listed(
-        self, source: str, listed: Iterable[Vacancy], now: datetime
-    ) -> None:
+    def _add_listed(self, listed: Iterable[Vacancy], now: datetime) -> None:
         by_key: dict[str, Vacancy] = {}
         for vacancy in listed:
             # Of two entries with one key the first counts: the other would look like a change in every run.
@@ -117,13 +121,15 @@ class Store:
                 for vacancy in by_key.values()
             ],
         )
-        for stored in self._vacancies(
-            "source = ? AND status IN ('new', 'carried_over', 'triaged', 'filtered', 'triaged_out', 'duplicate')",
-            source,
-        ):
-            vacancy = by_key.get(stored.key)
-            # One that has closed meanwhile stays as it was decided.
-            if vacancy and vacancy.status != "closed" and has_changed(stored, vacancy):
+        for vacancy in by_key.values():
+            stored = self.vacancy(vacancy.key)
+            # Whatever source found it first. One that has closed meanwhile stays as it was decided.
+            if (
+                stored
+                and stored.status in REFRESHED
+                and vacancy.status != "closed"
+                and has_changed(stored, vacancy)
+            ):
                 self._refresh(stored, vacancy)
 
     def _refresh(self, stored: Vacancy, listed: Vacancy) -> None:
@@ -179,39 +185,22 @@ class Store:
             for row in rows
         ]
 
-    def is_seen(self, source: str, key: str) -> bool:
-        """Whether a link to the vacancy has nothing to add.
-
-        Not so for one that the same source listed and that was dropped or a duplicate: it may have changed.
-        """
-        row = self._connection.execute(
-            """
-            SELECT 1 FROM vacancies WHERE key = ?
-            AND NOT (source = ? AND status IN ('filtered', 'triaged_out', 'duplicate'))
-            """,
-            (key, source),
-        ).fetchone()
-        return row is not None
+    def vacancy(self, key: str) -> Vacancy | None:
+        return next(iter(self._vacancies("key = ?", key)), None)
 
     def add_parsed_post(
-        self,
-        run_id: int,
-        post: Post,
-        vacancies: list[Vacancy],
-        seen: list[str],
-        unread_links: int,
-        now: datetime,
+        self, run_id: int, post: Post, outcome: PostOutcome, now: datetime
     ) -> None:
-        """Record a post with the vacancies it gave, as `add_poll` does. `seen` are the keys of those known before."""
+        """Record a post with the vacancies it gave, as `add_poll` does."""
         with self._transaction():
-            self._add_listed(post.source, vacancies, now)
+            self._add_listed(outcome.vacancies, now)
             self._connection.executemany(
                 "UPDATE vacancies SET last_listed_at = ? WHERE key = ?",
-                [(now.isoformat(), key) for key in seen],
+                [(now.isoformat(), key) for key in outcome.seen],
             )
             self._connection.execute(
                 "UPDATE posts SET run_id = ?, unread_links = ? WHERE key = ?",
-                (run_id, unread_links, post.key),
+                (run_id, outcome.unread_links, post.key),
             )
 
     def unread_links_since_last_digest(self) -> dict[str, int]:

@@ -5,7 +5,6 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, time
-from functools import partial
 from itertools import batched
 from pathlib import Path
 
@@ -21,9 +20,9 @@ from cv_job_scout.evaluation import Evaluation
 from cv_job_scout.evaluator import EvaluationError, Evaluator, Stage
 from cv_job_scout.hard_conditions import failed_condition, is_too_old
 from cv_job_scout.models import Post, Vacancy
-from cv_job_scout.posts import read_post
+from cv_job_scout.posts import read_links
 from cv_job_scout.sources import adapters
-from cv_job_scout.sources.config import Source, Sources
+from cv_job_scout.sources.config import Sources, VacancySource
 from cv_job_scout.sources.original_vacancy import OriginalVacancies
 from cv_job_scout.store import Store, open_store
 from cv_job_scout.telegram import TelegramBot, TelegramError
@@ -140,22 +139,17 @@ def parse_posts(
         for post in store.unparsed_posts()
         if not is_too_old(post.published_at, conditions, now)
     ]
-    originals = OriginalVacancies(
+    original_vacancies = OriginalVacancies(
         http, workspace.sources.board, workspace.settings.source_timeout
     )
 
     def parse(batch: Sequence[Post]) -> None:
         results = {result.key: result for result in evaluation.parse_posts(batch)}
         for post in batch:
-            read = read_post(
-                post,
-                results[post.key].vacancies,
-                originals,
-                partial(store.is_seen, post.source),
+            outcome = read_links(
+                post, results[post.key].vacancies, original_vacancies, store.vacancy
             )
-            store.add_parsed_post(
-                run_id, post, read.vacancies, read.seen, read.unread_links, now
-            )
+            store.add_parsed_post(run_id, post, outcome, now)
 
     return in_batches("posts", parse, queue, workspace.settings.batch_size)
 
@@ -171,7 +165,7 @@ def apply_hard_conditions(workspace: Workspace, store: Store, now: datetime) -> 
             to_check.extend(store.set_filtered(vacancy.key, condition))
 
 
-def due_sources(sources: Sources, polled_today: set[str]) -> list[Source]:
+def due_sources(sources: Sources, polled_today: set[str]) -> list[VacancySource]:
     """The enabled sources, without the daily ones an earlier run of the day has polled, even if the poll failed."""
     boards = [
         board

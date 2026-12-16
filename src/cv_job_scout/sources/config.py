@@ -89,7 +89,8 @@ class TelegramChannel(BaseModel):
         return f"telegram:{self.channel.lower()}"
 
 
-type Source = Board | Aggregator
+# The sources that list vacancies themselves. A Telegram channel gives posts.
+type VacancySource = Board | Aggregator
 
 
 class Sources(BaseModel):

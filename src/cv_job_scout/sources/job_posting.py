@@ -74,7 +74,7 @@ def description(posting: dict[str, Any]) -> str:
 
 
 def location(posting: dict[str, Any]) -> str | None:
-    """Where the job is, then where a remote one hires."""
+    """Where the vacancy is, then where a remote one hires."""
     places = [
         address_name(place.get("address")) or name_of(place)
         if isinstance(place, dict)

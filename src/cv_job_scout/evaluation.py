@@ -76,9 +76,8 @@ class Evaluation:
         ]
         answer = Answer[PostResult]
         model = self._workspace.settings.models.posts
-        results = self._call(
-            "posts", model, answer.model_json_schema(), answer, shown, "posts"
-        )
+        schema = answer.model_json_schema()
+        results = self._call("posts", model, schema, answer, shown)
         check_links(results, posts)
         return results
 
@@ -126,11 +125,10 @@ class Evaluation:
         schema: dict[str, Any],
         answer_type: type[Answer[Result]],
         items: Sequence[dict[str, Any]],
-        items_name: str = "vacancies",
     ) -> list[Result]:
         self._calls[stage] += 1
         name = f"{stage}-{self._calls[stage]:02}"
-        batch = to_json({items_name: items})
+        batch = to_json({"posts" if stage == "posts" else "vacancies": items})
         self._keep(f"{name}-input.json", batch)
         call = ModelCall(stage, model, self._prompt_file(stage), schema, batch)
         answer = self._evaluator.evaluate(call)
