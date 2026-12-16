@@ -1,3 +1,6 @@
+import tomllib
+from pathlib import Path
+
 import pytest
 
 from cv_job_scout.cli import main
@@ -99,3 +102,16 @@ def test_run_names_a_board_or_a_resume_listed_twice(
     error = capsys.readouterr().err
     assert "sources.toml: board: listed more than once: ashby:linear" in error
     assert "profile.toml: resumes: listed more than once: fullstack-en" in error
+
+
+def test_version_is_the_installed_package_version(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pyproject = Path(__file__).parent.parent / "pyproject.toml"
+    declared = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
+
+    with pytest.raises(SystemExit) as stopped:
+        main(["--version"])
+
+    assert stopped.value.code == 0
+    assert capsys.readouterr().out == f"cv-job-scout {declared['version']}\n"
