@@ -1,0 +1,7 @@
+[global]
+# Prose is not wrapped.
+disable = ["MD013"]
+
+[per-file-ignores]
+# Agents read AGENTS.md as a list of sections, without a title.
+"AGENTS.md" = ["MD041"]
