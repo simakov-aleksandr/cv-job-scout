@@ -1,9 +1,12 @@
 """HN "Ask HN: Who is hiring?": each top-level comment of the newest monthly thread is one vacancy.
 
+A comment that offers several roles stays one vacancy: they share its text and its page. Its `roles` list them.
+
 The thread is found through Algolia (https://hn.algolia.com/api), which also serves it whole in one request.
 """
 
 import re
+import textwrap
 from typing import Any
 
 import httpx
@@ -23,8 +26,9 @@ PARENTHESES = re.compile(r"\s*\(.*?\)\s*")
 LINK = re.compile(r"(https?://|\bwww\.)[^\s)]+")
 EMPTY_PARENTHESES = re.compile(r"\(\s*\)")
 # "Remote Senior Engineer", "Role: Head of Robotics": what leads a part is not the role itself.
+# "Remote-first" is left whole.
 ROLE_PREFIX = re.compile(
-    r"^((remote|onsite|on-site|hybrid|in-person|in office)\b|roles?:)[\s,:/]*",
+    r"^((remote|onsite|on-site|hybrid|in-person|in office)(?![\w-])|roles?:)[\s,:/]*",
     re.IGNORECASE,
 )
 # The rest of the header is locations, terms, pay and stack. A role is told from them by a word like these.
@@ -64,12 +68,17 @@ def newest_thread(http: httpx.Client) -> str:
 
 def normalize(aggregator: Aggregator, comment: dict[str, Any], text: str) -> Vacancy:
     header = text.splitlines()[0]
+    named = roles(header)
     return Vacancy(
         key=f"{aggregator.name}:{comment['id']}",
         source=aggregator.name,
         url=COMMENT_URL.format(id=comment["id"]),
         company=company(header),
-        title=cut(role(header) or header),
+        # A header may be a whole paragraph. The text has it in full.
+        title=textwrap.shorten(
+            " | ".join(named) or header, TITLE_LIMIT, placeholder="…"
+        ),
+        roles=named if len(named) > 1 else (),
         published_at=comment["created_at"],
         text=text,
     )
@@ -81,21 +90,14 @@ def company(header: str) -> str:
     return PARENTHESES.sub(" ", without_links(first)).strip() if rest else ""
 
 
-def role(header: str) -> str:
-    """The header's parts that name a role, past the company. Empty when none does."""
+def roles(header: str) -> tuple[str, ...]:
+    """The header's parts that name a role, past the company."""
     parts = (
         ROLE_PREFIX.sub("", without_links(part))
         for part in HEADER_SEPARATOR.split(header)[1:]
     )
-    return " | ".join(part for part in parts if ROLE.search(part))
+    return tuple(part for part in parts if ROLE.search(part))
 
 
 def without_links(part: str) -> str:
     return EMPTY_PARENTHESES.sub("", LINK.sub("", part)).strip()
-
-
-def cut(title: str) -> str:
-    """A header may be a whole paragraph. The text has it in full."""
-    if len(title) <= TITLE_LIMIT:
-        return title
-    return f"{title[: TITLE_LIMIT - 1].rstrip()}…"

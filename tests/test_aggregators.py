@@ -186,6 +186,11 @@ def hn_comment(scout: Scout, text: str) -> Vacancy:
             "Multiple Engineering Roles",
         ),
         ("Acme | Remote Senior Engineer | US", "Acme", "Senior Engineer"),
+        (
+            "Acme | Remote-first Senior Engineer | US",
+            "Acme",
+            "Remote-first Senior Engineer",
+        ),
         ("Acme https://acme.com | Remote, Senior Engineer", "Acme", "Senior Engineer"),
         (
             "Acme | Senior Engineer (https://acme.com/jobs) | Remote",
@@ -212,6 +217,28 @@ def test_hn_company_and_title_come_from_the_header(
     vacancy = hn_comment(scout, f"{header}<p>About us.")
 
     assert (vacancy.company, vacancy.title) == (company, title)
+
+
+@pytest.mark.parametrize(
+    ("header", "dropped"),
+    [
+        ("Acme | Backend Engineer | Engineering Manager | Remote", None),
+        ("Acme | Java Developer | Engineering Manager | React Developer", None),
+        ("Acme | Product Manager | Engineering Manager", "title_stop_words"),
+        ("Acme | Engineering Manager | Java Developer", "title_stop_words"),
+        ("Acme | Engineering Manager | Remote", "title_stop_words"),
+    ],
+)
+def test_an_hn_comment_is_dropped_by_its_title_only_if_no_role_fits(
+    scout: Scout, header: str, dropped: str | None
+) -> None:
+    with (scout.folder / "profile.toml").open("a", encoding="utf-8") as profile:
+        # The profile ends with its [hard_conditions].
+        profile.write('\ntitle_stop_words = ["manager"]\ntitle_stop_stack = ["Java"]\n')
+
+    vacancy = hn_comment(scout, f"{header}<p>About us.")
+
+    assert vacancy.hard_condition == dropped
 
 
 def test_a_long_hn_header_is_cut(scout: Scout) -> None:

@@ -1,6 +1,6 @@
 """Himalayas remote jobs search API: https://himalayas.app/api
 
-A page has at most 20 jobs and requests are rate limited, so a run reads only the first pages of the search.
+A page has at most 20 vacancies and requests are rate limited, so a run reads only the first pages of the search.
 """
 
 from datetime import UTC, datetime
@@ -11,13 +11,13 @@ import httpx
 from cv_job_scout.models import SalaryPeriod, Vacancy
 from cv_job_scout.sources.board_fields import place_names, stated_salary
 from cv_job_scout.sources.config import Aggregator
-from cv_job_scout.sources.html_text import html_to_text, join_sections
+from cv_job_scout.sources.html_text import facts_and_description
 
 SEARCH_URL = "https://himalayas.app/jobs/api/search"
 COMPANIES_URL = "https://himalayas.app/companies/"
 PAGE_SIZE = 20
 MAX_PAGES = 3
-# Every whole-hour offset from UTC that the API lists for a job open in all time zones.
+# Every whole-hour offset from UTC that the API lists for a vacancy open in all time zones.
 WHOLE_HOURS = set(range(-11, 13))
 SALARY_PERIODS: dict[str, SalaryPeriod] = {"monthly": "month", "annual": "year"}
 
@@ -67,12 +67,7 @@ def text(job: dict[str, Any]) -> str:
         "Salary": stated_pay(job),
         "Time zones": time_zones(job.get("timezoneRestrictions") or []),
     }
-    return join_sections(
-        [
-            "\n".join(f"{name}: {value}" for name, value in facts.items() if value),
-            html_to_text(job.get("description") or ""),
-        ]
-    )
+    return facts_and_description(facts, job.get("description"))
 
 
 def stated_pay(job: dict[str, Any]) -> str:
@@ -93,7 +88,7 @@ def stated_pay(job: dict[str, Any]) -> str:
 
 
 def time_zones(offsets: list[float]) -> str:
-    """The time zones the job is open in. Empty when it is open in all of them."""
+    """The time zones the vacancy is open in. Empty when it is open in all of them."""
     if not offsets or set(offsets) >= WHOLE_HOURS:
         return ""
     return ", ".join(f"UTC{offset:+g}" for offset in offsets)

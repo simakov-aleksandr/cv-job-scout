@@ -151,7 +151,7 @@ def test_a_board_that_takes_too_long_fails_without_holding_up_the_run(
     scout: Scout, answer: Slow
 ) -> None:
     (scout.folder / "cv-job-scout.toml").write_text(
-        "board_timeout = 0.3\n", encoding="utf-8"
+        "source_timeout = 0.3\n", encoding="utf-8"
     )
     add_to_board(scout, '[[board]]\nadapter = "ashby"\nslug = "acme"\ncompany = "A"\n')
     scout.boards.answers[LINEAR_BOARD.replace("linear", "acme")] = answer

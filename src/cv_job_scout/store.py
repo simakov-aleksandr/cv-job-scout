@@ -77,10 +77,10 @@ class Store:
             )
             self._connection.executemany(
                 """
-                INSERT INTO vacancies (key, source, url, company, title, location, is_remote, workplace_type,
-                                       published_at, text, salary, status, first_seen_at)
-                VALUES (:key, :source, :url, :company, :title, :location, :is_remote, :workplace_type,
-                        :published_at, :text, :salary, :status, :now)
+                INSERT INTO vacancies (key, source, url, company, title, roles, location, is_remote,
+                                       workplace_type, published_at, text, salary, status, first_seen_at)
+                VALUES (:key, :source, :url, :company, :title, :roles, :location, :is_remote,
+                        :workplace_type, :published_at, :text, :salary, :status, :now)
                 ON CONFLICT (key) DO NOTHING
                 """,
                 [vacancy_row(vacancy) | {"now": now.isoformat()} for vacancy in listed],
@@ -228,6 +228,7 @@ class Store:
 def vacancy_row(vacancy: Vacancy) -> dict[str, object]:
     published, salary = vacancy.published_at, vacancy.salary
     return vacancy.model_dump() | {
+        "roles": json.dumps(vacancy.roles, ensure_ascii=False),
         "published_at": published.isoformat() if published else None,
         "salary": salary.model_dump_json() if salary else None,
     }
@@ -235,7 +236,9 @@ def vacancy_row(vacancy: Vacancy) -> dict[str, object]:
 
 def vacancy_from_row(row: sqlite3.Row) -> Vacancy:
     salary = json.loads(row["salary"]) if row["salary"] else None
-    return Vacancy.model_validate(dict(row) | {"salary": salary})
+    return Vacancy.model_validate(
+        dict(row) | {"roles": json.loads(row["roles"]), "salary": salary}
+    )
 
 
 @contextmanager

@@ -10,7 +10,7 @@ import httpx
 
 from cv_job_scout.models import Vacancy
 from cv_job_scout.sources.config import Aggregator
-from cv_job_scout.sources.html_text import html_to_text, join_sections
+from cv_job_scout.sources.html_text import facts_and_description
 
 JOBS_URL = "https://remotive.com/api/remote-jobs"
 
@@ -43,9 +43,4 @@ def normalize(aggregator: Aggregator, job: dict[str, Any]) -> Vacancy:
 def text(job: dict[str, Any]) -> str:
     """The job type, the salary and the description. The salary is free text, so it is left to the model."""
     facts = {"Job type": job.get("job_type"), "Salary": job.get("salary")}
-    return join_sections(
-        [
-            "\n".join(f"{name}: {value}" for name, value in facts.items() if value),
-            html_to_text(job.get("description") or ""),
-        ]
-    )
+    return facts_and_description(facts, job.get("description"))

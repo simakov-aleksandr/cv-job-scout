@@ -75,7 +75,7 @@ def collect(
     )
     with ThreadPoolExecutor(CONCURRENT_POLLS) as pool:
         polls = [
-            pool.submit(adapters.fetch, http, source, workspace.settings.board_timeout)
+            pool.submit(adapters.fetch, http, source, workspace.settings.source_timeout)
             for source in sources
         ]
         for source, poll in zip(sources, polls, strict=True):
@@ -103,7 +103,10 @@ def due_sources(sources: Sources, polled_today: set[str]) -> list[Source]:
         if board.enabled
         and not (board.frequency == "daily" and board.name in polled_today)
     ]
-    return [*boards, *(search for search in sources.aggregator if search.enabled)]
+    aggregators = [
+        aggregator for aggregator in sources.aggregator if aggregator.enabled
+    ]
+    return [*boards, *aggregators]
 
 
 def start_of_local_day(now: datetime) -> datetime:
