@@ -1,0 +1,15 @@
+{
+  "name": "cv-job-scout",
+  "description": "The cv-job-scout setup plugin",
+  "owner": {
+    "name": "Aleksandr Simakov",
+    "url": "https://github.com/simakov-aleksandr"
+  },
+  "plugins": [
+    {
+      "name": "cv-job-scout",
+      "source": "./",
+      "description": "Sets up cv-job-scout, which finds vacancies that fit your resumes and sends a digest to Telegram"
+    }
+  ]
+}

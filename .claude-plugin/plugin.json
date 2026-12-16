@@ -1,0 +1,13 @@
+{
+  "name": "cv-job-scout",
+  "version": "0.1.0",
+  "description": "Sets up cv-job-scout, which finds vacancies that fit your resumes and sends a digest to Telegram",
+  "author": {
+    "name": "Aleksandr Simakov",
+    "url": "https://github.com/simakov-aleksandr"
+  },
+  "homepage": "https://github.com/simakov-aleksandr/cv-job-scout",
+  "repository": "https://github.com/simakov-aleksandr/cv-job-scout",
+  "license": "MIT",
+  "keywords": ["job-search", "vacancies", "resume", "telegram"]
+}

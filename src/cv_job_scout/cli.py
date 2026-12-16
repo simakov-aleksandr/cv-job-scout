@@ -5,6 +5,7 @@ import sys
 import traceback
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import version
 from pathlib import Path
 
 import httpx
@@ -95,6 +96,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cv-job-scout",
         description="Finds new vacancies that fit your resumes and puts the best in a digest.",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {version('cv-job-scout')}"
     )
     commands = parser.add_subparsers(dest="command", required=True)
     init = commands.add_parser(
