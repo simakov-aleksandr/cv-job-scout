@@ -16,3 +16,23 @@ lefthook = "2.3.3"
 [hooks]
 # Installs the git hooks from lefthook.yml.
 postinstall = "lefthook install"
+
+[tasks.check]
+description = "Run every offline check over all files"
+# --all-files: without it lefthook skips the pre-push stage when there is nothing to push, and passes.
+# --no-stage-fixed: without it lefthook hides the unstaged part of partially staged files.
+run = [
+    "lefthook run pre-commit --all-files --no-stage-fixed",
+    "lefthook run pre-push --all-files",
+]
+
+[tasks."check:deps"]
+description = "Look for known vulnerabilities in the lockfiles (needs the network)"
+run = "osv-scanner scan source -r ."
+
+[tasks.fix]
+description = "Apply Ruff's safe fixes and formatting"
+run = [
+    "uv run --locked ruff check --fix",
+    "uv run --locked ruff format",
+]
