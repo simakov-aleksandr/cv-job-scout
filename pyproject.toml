@@ -2,7 +2,7 @@
 name = "cv-job-scout"
 version = "0.1.0"
 description = "Finds vacancies that fit your resumes, evaluates them with Claude Code and writes a digest"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
     "httpx>=0.29.0",
     "pydantic>=2.14.4",

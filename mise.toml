@@ -3,6 +3,8 @@
 min_version = "2026.12.2"
 
 [tools]
+python = "3.14.11"
+uv = "0.13.15"
 node = "26"
 "github:mokevnin/easement" = "0.11.2"
 "npm:@sourcegraph/scip-python" = "0.6.8"

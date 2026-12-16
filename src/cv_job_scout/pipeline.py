@@ -165,7 +165,7 @@ def in_batches(
 ) -> list[str]:
     """Returns the failed batches, each with the reason."""
     failures: list[str] = []
-    for number, batch in enumerate(batched(vacancies, size), start=1):
+    for number, batch in enumerate(batched(vacancies, size, strict=False), start=1):
         try:
             evaluate_batch(batch)
         except EvaluationError as error:
