@@ -22,11 +22,11 @@ When a reason is about where the candidate may work:
 
 ## Duplicates
 
-`possible_duplicates` are earlier vacancies of the same company with a similar title, each with the `summary` of an earlier triage or, when it has none yet, the start of its `text`. Compare the vacancy with each of them:
+`possible_duplicates` are earlier vacancies of the same company with a similar title, each with the `summary` of an earlier triage or, when it has none, its full `text`. One with neither is in this batch: find it in `vacancies` by its `key`. Compare the vacancy with each of them:
 
 - `duplicate`: the same role, listed again or by another source. The company, the title and what the person will do are the same. The wording, the publication date and the level of detail may differ.
 - `different`: another role. The same title in another team, product or hiring region is a different role.
-- `unclear`: what you have does not settle it.
+- `unclear`: what you have does not settle it, for example when only the text about the company is the same.
 
 Only `duplicate` drops the vacancy, and the candidate never sees it then. When in doubt, answer `unclear`. This does not affect `relevant`: judge it as if there were no possible duplicates.
 

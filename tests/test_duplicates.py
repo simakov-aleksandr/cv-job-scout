@@ -97,17 +97,68 @@ def test_a_duplicate_of_a_vacancy_from_an_earlier_digest_is_not_shown(
     assert digest == "No new matches (1 reviewed)\n"
 
 
-def test_a_vacancy_of_the_same_run_is_offered_with_the_start_of_its_text(
+def test_a_possible_duplicate_of_the_same_batch_is_offered_without_its_text(
     scout: Scout, product: dict[str, Any]
 ) -> None:
-    product["descriptionPlain"] = "a" * 1500 + "b"
+    add_mirror(scout, product)
+
+    scout.run()
+
+    [offered] = scout.evaluator.offered()[MIRRORED_PRODUCT]
+    # The message has the whole vacancy already.
+    assert (offered["summary"], offered["text"]) == (None, None)
+
+
+def test_a_possible_duplicate_of_an_earlier_batch_is_offered_with_its_summary(
+    scout: Scout, product: dict[str, Any]
+) -> None:
+    (scout.folder / "cv-job-scout.toml").write_text(
+        "batch_size = 1\n", encoding="utf-8"
+    )
+    add_mirror(scout, product)
+
+    scout.run()
+
+    [offered] = scout.evaluator.offered()[MIRRORED_PRODUCT]
+    assert offered["summary"] == f"Summary of {EU_PRODUCT}"
+    assert offered["text"] is None
+
+
+def test_a_possible_duplicate_whose_batch_failed_is_offered_with_its_whole_text(
+    scout: Scout, product: dict[str, Any]
+) -> None:
+    (scout.folder / "cv-job-scout.toml").write_text(
+        "batch_size = 1\n", encoding="utf-8"
+    )
+    # The start of the text may be the same in every vacancy of the company.
+    product["descriptionPlain"] = "About us. " * 1000 + "The Payments team."
+    add_mirror(scout, product)
+
+    def without_first(call: ModelCall, answer: dict[str, Any]) -> object:
+        is_first = [r["key"] for r in answer["results"]] == [EU_PRODUCT]
+        return {"results": []} if is_first else answer
+
+    scout.evaluator.distort = without_first
+
+    scout.run()
+
+    [offered] = scout.evaluator.offered()[MIRRORED_PRODUCT]
+    assert offered["summary"] is None
+    assert offered["text"].endswith("The Payments team.")
+
+
+def test_an_outdated_summary_does_not_describe_a_vacancy_that_is_new_again(
+    scout: Scout, product: dict[str, Any]
+) -> None:
+    scout.evaluator.rejected = {EU_PRODUCT: "other"}
+    scout.run()
+    product |= salary(90000)
     add_mirror(scout, product)
 
     scout.run()
 
     [offered] = scout.evaluator.offered()[MIRRORED_PRODUCT]
     assert offered["summary"] is None
-    assert offered["text"] == "a" * 1500
 
 
 def test_a_duplicate_that_triage_rejects_as_well_is_a_duplicate(

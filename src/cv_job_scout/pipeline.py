@@ -11,7 +11,11 @@ from pathlib import Path
 import httpx
 
 from cv_job_scout.digest import Digest, build_digest
-from cv_job_scout.duplicates import DUPLICATE_WINDOW, find_possible_duplicates
+from cv_job_scout.duplicates import (
+    DUPLICATE_WINDOW,
+    as_offered,
+    find_possible_duplicates,
+)
 from cv_job_scout.evaluation import Evaluation
 from cv_job_scout.evaluator import EvaluationError, Evaluator, Stage
 from cv_job_scout.hard_conditions import failed_condition
@@ -139,12 +143,12 @@ def evaluate(
     size = workspace.settings.batch_size
 
     queue = store.awaiting_triage()
-    possible_duplicates = find_possible_duplicates(
-        queue, store.judged(now - DUPLICATE_WINDOW), store.summaries()
-    )
+    found = find_possible_duplicates(queue, store.judged(now - DUPLICATE_WINDOW))
 
     def triage(batch: Sequence[Vacancy]) -> None:
-        store.add_triage_results(run_id, evaluation.triage(batch, possible_duplicates))
+        # Read for each batch: the batches before it have added theirs.
+        offered = as_offered(batch, found, store.summaries())
+        store.add_triage_results(run_id, evaluation.triage(batch, offered))
 
     def score(batch: Sequence[Vacancy]) -> None:
         store.add_score_results(run_id, evaluation.score(batch))

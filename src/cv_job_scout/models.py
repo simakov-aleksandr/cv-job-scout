@@ -87,8 +87,9 @@ class PossibleDuplicate(BaseModel):
     title: str
     url: str
     location: str | None
-    # Triage's summary. A vacancy of the same run has none yet: the start of its text stands in.
+    # Triage's, once it has one.
     summary: str | None
+    # Whole, when there is no summary. Neither is given for a vacancy of the same batch, which the message has in full.
     text: str | None
 
 

@@ -18,52 +18,57 @@ LEGAL_SUFFIX = re.compile(
 TITLE_SIMILARITY = 0.85
 # One source may leave the level out, and it says nothing about the role.
 LEVEL_WORDS = {"senior", "sr", "middle", "mid"}
-# How much of its text stands for a vacancy that has no summary yet.
-TEXT_LIMIT = 1500
 
 
 def find_possible_duplicates(
-    queue: Sequence[Vacancy],
-    judged: Sequence[Vacancy],
-    summaries: Mapping[str, str],
-) -> dict[str, list[PossibleDuplicate]]:
+    queue: Sequence[Vacancy], judged: Sequence[Vacancy]
+) -> dict[str, list[Vacancy]]:
     """By the key of each queued vacancy, its possible duplicates: judged vacancies and the queued ones before it.
 
-    None is offered a later one, so two vacancies of one run cannot drop each other. `summaries` are
-    triage's, by the key of a judged vacancy.
+    None is offered a later one, so two vacancies of one run cannot drop each other.
     """
-    earlier: defaultdict[str, list[tuple[Vacancy, PossibleDuplicate]]] = defaultdict(
-        list
-    )
+    earlier: defaultdict[str, list[Vacancy]] = defaultdict(list)
     for vacancy in judged:
-        earlier[normalize_company(vacancy.company)].append(
-            (vacancy, as_possible_duplicate(vacancy, summaries[vacancy.key]))
-        )
-    found: dict[str, list[PossibleDuplicate]] = {}
+        earlier[normalize_company(vacancy.company)].append(vacancy)
+    found: dict[str, list[Vacancy]] = {}
     for queued in queue:
         company = normalize_company(queued.company)
         # Without a company there is no telling whose role it is.
         same_company = earlier[company] if company else []
         found[queued.key] = [
-            shown
-            for vacancy, shown in same_company
-            if have_similar_titles(vacancy, queued)
+            vacancy for vacancy in same_company if have_similar_titles(vacancy, queued)
         ]
-        same_company.append((queued, as_possible_duplicate(queued, None)))
+        same_company.append(queued)
     return found
 
 
-def as_possible_duplicate(vacancy: Vacancy, summary: str | None) -> PossibleDuplicate:
-    return PossibleDuplicate(
-        key=vacancy.key,
-        source=vacancy.source,
-        company=vacancy.company,
-        title=vacancy.title,
-        url=vacancy.url,
-        location=vacancy.location,
-        summary=summary,
-        text=vacancy.text[:TEXT_LIMIT] if summary is None else None,
-    )
+def as_offered(
+    batch: Sequence[Vacancy],
+    found: Mapping[str, Sequence[Vacancy]],
+    summaries: Mapping[str, str],
+) -> dict[str, list[PossibleDuplicate]]:
+    """What triage sees of the possible duplicates of each vacancy in the batch, by its key."""
+    in_batch = {vacancy.key for vacancy in batch}
+
+    def shown(possible: Vacancy) -> PossibleDuplicate:
+        summary = summaries.get(possible.key)
+        # Whole: companies begin every vacancy with the same text about themselves.
+        is_text_needed = summary is None and possible.key not in in_batch
+        return PossibleDuplicate(
+            key=possible.key,
+            source=possible.source,
+            company=possible.company,
+            title=possible.title,
+            url=possible.url,
+            location=possible.location,
+            summary=summary,
+            text=possible.text if is_text_needed else None,
+        )
+
+    return {
+        vacancy.key: [shown(possible) for possible in found[vacancy.key]]
+        for vacancy in batch
+    }
 
 
 def normalize_company(company: str) -> str:

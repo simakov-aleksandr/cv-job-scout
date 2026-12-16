@@ -183,9 +183,12 @@ class Store:
         )
 
     def summaries(self) -> dict[str, str]:
-        """Triage's latest summary of every vacancy it read, by key."""
+        """Triage's latest summary of each vacancy, by key. One that waits for triage again has none: it has changed."""
         rows = self._connection.execute(
-            "SELECT key, summary FROM triage_results ORDER BY run_id"
+            """
+            SELECT key, triage_results.summary FROM triage_results JOIN vacancies USING (key)
+            WHERE status NOT IN ('new', 'carried_over') ORDER BY run_id
+            """
         )
         return {row["key"]: row["summary"] for row in rows}
 
