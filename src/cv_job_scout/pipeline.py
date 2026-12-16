@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 
 from cv_job_scout.digest import Digest, build_digest
-from cv_job_scout.duplicates import find_possible_duplicates
+from cv_job_scout.duplicates import DUPLICATE_WINDOW, find_possible_duplicates
 from cv_job_scout.evaluation import Evaluation
 from cv_job_scout.evaluator import EvaluationError, Evaluator, Stage
 from cv_job_scout.hard_conditions import failed_condition
@@ -46,7 +46,7 @@ def run(
         run_id = store.open_run(now())
         try:
             failures = collect(workspace, store, run_id, http, now())
-            failures += evaluate(workspace, store, run_id, evaluator)
+            failures += evaluate(workspace, store, run_id, evaluator, now())
             digest = build_digest(
                 store.scored_since_last_digest(),
                 store.reviewed_since_last_digest(),
@@ -128,7 +128,7 @@ def baselined(vacancy: Vacancy) -> Vacancy:
 
 
 def evaluate(
-    workspace: Workspace, store: Store, run_id: int, evaluator: Evaluator
+    workspace: Workspace, store: Store, run_id: int, evaluator: Evaluator, now: datetime
 ) -> list[str]:
     """Triage what waits for it, then score everything that passed, in this run or an earlier one.
 
@@ -140,7 +140,7 @@ def evaluate(
 
     queue = store.awaiting_triage()
     possible_duplicates = find_possible_duplicates(
-        queue, store.judged(), store.summaries()
+        queue, store.judged(now - DUPLICATE_WINDOW), store.summaries()
     )
 
     def triage(batch: Sequence[Vacancy]) -> None:

@@ -97,10 +97,11 @@ class Store:
             self._connection.executemany(
                 """
                 INSERT INTO vacancies (key, source, url, company, title, roles, location, is_remote,
-                                       workplace_type, published_at, text, salary, status, first_seen_at)
+                                       workplace_type, published_at, text, salary, status, first_seen_at,
+                                       last_listed_at)
                 VALUES (:key, :source, :url, :company, :title, :roles, :location, :is_remote,
-                        :workplace_type, :published_at, :text, :salary, :status, :now)
-                ON CONFLICT (key) DO NOTHING
+                        :workplace_type, :published_at, :text, :salary, :status, :now, :now)
+                ON CONFLICT (key) DO UPDATE SET last_listed_at = :now
                 """,
                 [
                     vacancy_row(vacancy) | {"now": now.isoformat()}
@@ -169,13 +170,16 @@ class Store:
     def awaiting_triage(self) -> list[Vacancy]:
         return self._vacancies("status IN ('new', 'carried_over')")
 
-    def judged(self) -> list[Vacancy]:
+    def judged(self, listed_since: datetime) -> list[Vacancy]:
         """The vacancies a model judged or the candidate saw: the ones a new vacancy may be a duplicate of.
+
+        Only those a source has listed since then.
 
         Not the ones code dropped, so a vacancy republished after an earlier one was too old is evaluated on its own.
         """
         return self._vacancies(
-            "status IN ('triaged_out', 'triaged', 'scored', 'notified')"
+            "status IN ('triaged_out', 'triaged', 'scored', 'notified') AND datetime(last_listed_at) >= datetime(?)",
+            listed_since.isoformat(),
         )
 
     def summaries(self) -> dict[str, str]:

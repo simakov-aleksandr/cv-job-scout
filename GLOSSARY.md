@@ -49,7 +49,7 @@ A vacancy already met in this or another source: same company, same title, same 
 _Avoid_: copy, repeat
 
 **Possible duplicate**:
-An earlier vacancy of the same company with a similar title. Code finds it, and triage decides whether the new vacancy is its duplicate. A vacancy dropped by a hard condition is never one.
+An earlier vacancy of the same company with a similar title, listed by some source in the last 60 days. Code finds it, and triage decides whether the new vacancy is its duplicate. A vacancy dropped by a hard condition is never one.
 _Avoid_: original, candidate
 
 **Seen vacancy**:

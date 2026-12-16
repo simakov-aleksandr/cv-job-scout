@@ -426,3 +426,29 @@ def test_a_vacancy_waiting_for_its_score_is_not_too_old_once_republished(
     scout.run()
 
     assert scout.statuses() == {EU_PRODUCT: "scored"}
+
+
+@pytest.mark.parametrize(("days", "is_offered"), [(59, True), (61, False)])
+def test_a_vacancy_no_source_has_listed_for_60_days_is_not_a_possible_duplicate(
+    scout: Scout, product: dict[str, Any], days: int, is_offered: bool
+) -> None:
+    scout.run()
+    scout.boards.answers[LINEAR_BOARD] = {"jobs": []}
+    scout.clock.current += timedelta(days=days)
+    add_mirror(scout, product | {"publishedAt": scout.clock.current.isoformat()})
+
+    scout.run()
+
+    assert offered_keys(scout)[MIRRORED_PRODUCT] == ([EU_PRODUCT] if is_offered else [])
+
+
+def test_a_vacancy_found_long_ago_and_still_listed_is_a_possible_duplicate(
+    scout: Scout, product: dict[str, Any]
+) -> None:
+    scout.run()
+    scout.clock.current += timedelta(days=90)
+    add_mirror(scout, product | {"publishedAt": scout.clock.current.isoformat()})
+
+    scout.run()
+
+    assert offered_keys(scout)[MIRRORED_PRODUCT] == [EU_PRODUCT]

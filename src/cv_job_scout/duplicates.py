@@ -3,10 +3,13 @@
 import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from datetime import timedelta
 from difflib import SequenceMatcher
 
 from cv_job_scout.models import PossibleDuplicate, Vacancy
 
+# A role no source has listed for this long and that comes back is open again, not a duplicate.
+DUPLICATE_WINDOW = timedelta(days=60)
 LEGAL_SUFFIX = re.compile(
     r" (ltd|limited|inc|incorporated|llc|gmbh|plc|ag|bv|nv|oy|ab|sa|srl|sl|corp|corporation|co|kft|sro|as|ou"
     r"|sp z oo|pte)$"
