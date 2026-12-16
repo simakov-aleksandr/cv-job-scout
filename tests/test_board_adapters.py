@@ -79,7 +79,7 @@ def test_greenhouse_vacancy() -> None:
     answer = recorded("greenhouse_typeform_8134637.json")
     boards = FakeBoards({f"{TYPEFORM_JOBS}/8134637": answer})
 
-    vacancy = adapters.fetch_vacancy(boards.client(), TYPEFORM, "8134637")
+    vacancy = adapters.fetch_vacancy(boards.client(), TYPEFORM, "8134637", 30)
 
     assert vacancy is not None
     assert vacancy.key == "greenhouse:typeform:8134637"
@@ -174,7 +174,7 @@ def test_lever_vacancy(eu: bool, host: str) -> None:
     boards = FakeBoards({f"https://{host}/v0/postings/metabase/{BACKEND}": posting})
     board = METABASE.model_copy(update={"eu": eu})
 
-    vacancy = adapters.fetch_vacancy(boards.client(), board, BACKEND)
+    vacancy = adapters.fetch_vacancy(boards.client(), board, BACKEND, 30)
 
     assert vacancy is not None
     assert vacancy.key == f"lever:metabase:{BACKEND}"
@@ -229,7 +229,7 @@ def test_workable_vacancy() -> None:
     answer = recorded("workable_blueground_DF694D45CA.json")
     boards = FakeBoards({f"{BLUEGROUND_JOBS}/DF694D45CA": answer})
 
-    vacancy = adapters.fetch_vacancy(boards.client(), BLUEGROUND, "DF694D45CA")
+    vacancy = adapters.fetch_vacancy(boards.client(), BLUEGROUND, "DF694D45CA", 30)
 
     assert vacancy is not None
     assert vacancy.key == OPERATIONS
@@ -245,14 +245,14 @@ def test_workable_vacancy() -> None:
 
 @pytest.mark.parametrize("board", [TYPEFORM, METABASE, BLUEGROUND])
 def test_a_vacancy_its_board_no_longer_has_is_closed(board: Board) -> None:
-    assert adapters.fetch_vacancy(FakeBoards().client(), board, "gone") is None
+    assert adapters.fetch_vacancy(FakeBoards().client(), board, "gone", 30) is None
 
 
 def test_a_vacancy_that_could_not_be_read_is_an_error_not_closed() -> None:
     boards = FakeBoards({f"{TYPEFORM_JOBS}/7942504": 503})
 
     with pytest.raises(adapters.SourceError, match="HTTP 503"):
-        adapters.fetch_vacancy(boards.client(), TYPEFORM, "7942504")
+        adapters.fetch_vacancy(boards.client(), TYPEFORM, "7942504", 30)
 
 
 MAYFLOWER = Board(adapter="recruitee", slug="mayflower", company="Mayflower")

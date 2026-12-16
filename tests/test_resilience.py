@@ -24,7 +24,7 @@ from tests.conftest import (
     LINEAR_BOARD,
     NA_FULLSTACK,
     Scout,
-    batch_vacancies,
+    batch_items,
 )
 from tests.test_cli import run_command
 from tests.test_delivery import visible_length
@@ -213,7 +213,7 @@ def test_a_batch_whose_answer_is_invalid_twice_fails_alone(scout: Scout) -> None
 
 
 def batch_keys(call: ModelCall) -> list[str]:
-    return [vacancy["key"] for vacancy in batch_vacancies(call)]
+    return [vacancy["key"] for vacancy in batch_items(call)]
 
 
 def test_a_model_call_that_times_out_is_tried_once_more(scout: Scout) -> None:

@@ -6,7 +6,6 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from itertools import batched
 
 from cv_job_scout.evaluator import EvaluationError, Stage, SubscriptionLimitError
-from cv_job_scout.models import Vacancy
 
 # The model call of one batch, under the name its files get.
 type BatchCall[Result] = Callable[[str], list[Result]]
@@ -23,11 +22,11 @@ class BatchRunner:
         # Why the subscription gives no more answers.
         self.limit_reason: str | None = None
 
-    def run[Result](
+    def run[Item, Result](
         self,
         stage: Stage,
-        vacancies: Sequence[Vacancy],
-        prepare: Callable[[Sequence[Vacancy]], BatchCall[Result]],
+        items: Sequence[Item],
+        prepare: Callable[[Sequence[Item]], BatchCall[Result]],
         record: Callable[[list[Result]], None],
     ) -> list[str]:
         """Returns the failed batches, each with the reason.
@@ -36,7 +35,7 @@ class BatchRunner:
         `prepare` just before the batch's call starts, `record` as soon as it returns.
         """
         failures: dict[int, str] = {}
-        batches = enumerate(batched(vacancies, self._size, strict=False), start=1)
+        batches = enumerate(batched(items, self._size, strict=False), start=1)
         running: dict[Future[list[Result]], int] = {}
         pool = ThreadPoolExecutor(self._concurrency)
         try:

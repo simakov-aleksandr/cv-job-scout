@@ -2,7 +2,7 @@
 
 from collections import deque
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, time
 from pathlib import Path
@@ -19,11 +19,13 @@ from cv_job_scout.duplicates import (
 )
 from cv_job_scout.evaluation import Evaluation
 from cv_job_scout.evaluator import Evaluator
-from cv_job_scout.hard_conditions import failed_condition
+from cv_job_scout.hard_conditions import failed_condition, is_too_old
 from cv_job_scout.lock import run_lock
-from cv_job_scout.models import ScoreResult, TriageResult, Vacancy
+from cv_job_scout.models import Post, PostResult, ScoreResult, TriageResult, Vacancy
+from cv_job_scout.posts import read_links
 from cv_job_scout.sources import adapters
-from cv_job_scout.sources.config import Source, Sources
+from cv_job_scout.sources.config import Sources, VacancySource
+from cv_job_scout.sources.original_vacancy import OriginalVacancies
 from cv_job_scout.store import Store, open_store
 from cv_job_scout.telegram import TelegramBot, TelegramError
 from cv_job_scout.workspace import Workspace
@@ -54,17 +56,25 @@ def run(
     with run_lock(workspace.lock_path), open_store(workspace.db_path) as store:
         run_id = store.open_run(now())
         try:
+            settings = workspace.settings
+            evaluation = Evaluation(
+                workspace, evaluator, workspace.runs_dir / str(run_id)
+            )
+            runner = BatchRunner(settings.batch_size, settings.concurrency)
             failed_sources = collect(workspace, store, run_id, http, now())
-            failed_batches, limit_reason = evaluate(
-                workspace, store, run_id, evaluator, now()
+            failed_batches = parse_posts(
+                workspace, store, run_id, http, evaluation, runner, now()
+            )
+            apply_hard_conditions(workspace, store, now())
+            failed_batches += evaluate(
+                store, run_id, evaluation, runner, settings.max_candidates, now()
             )
             service = ServiceBlock(
                 failed_sources=failed_sources,
-                broken_sources=store.broken_sources(
-                    run_id, workspace.settings.broken_after
-                ),
+                broken_sources=store.broken_sources(run_id, settings.broken_after),
+                unread_links=store.unread_links_since_last_digest(),
                 failed_batches=failed_batches,
-                limit_reason=limit_reason,
+                limit_reason=runner.limit_reason,
                 waiting=len(store.awaiting_triage()) + len(store.awaiting_score()),
             )
             digest = build_digest(
@@ -80,8 +90,8 @@ def run(
             store.fail_run(run_id, now())
             raise
     failures = [*failed_sources, *failed_batches]
-    if limit_reason:
-        failures.append(f"model calls stopped: {limit_reason}")
+    if runner.limit_reason:
+        failures.append(f"model calls stopped: {runner.limit_reason}")
     # The run is already recorded as done: a digest that does not reach the chat can be read in the archive.
     if bot:
         failures += send(bot, digest)
@@ -91,7 +101,7 @@ def run(
 def collect(
     workspace: Workspace, store: Store, run_id: int, http: httpx.Client, now: datetime
 ) -> list[str]:
-    """Poll the sources, add what is new and apply the hard conditions to everything in the queue.
+    """Poll the sources and add the vacancies and the Telegram posts that are new.
 
     Returns the sources that failed, each with the reason.
     """
@@ -99,21 +109,81 @@ def collect(
     sources = due_sources(
         workspace.sources, store.polled_since(start_of_local_day(now))
     )
+    channels = [channel for channel in workspace.sources.telegram if channel.enabled]
+    timeout = workspace.settings.source_timeout
+
+    def answer[Item](name: str, poll: Future[list[Item]]) -> list[Item] | None:
+        try:
+            return poll.result()
+        except adapters.SourceError as error:
+            store.add_failed_poll(run_id, name, str(error))
+            failures.append(f"{name}: {error}")
+            return None
+
     with ThreadPoolExecutor(CONCURRENT_POLLS) as pool:
         polls = [
-            pool.submit(adapters.fetch, http, source, workspace.settings.source_timeout)
+            (source.name, pool.submit(adapters.fetch, http, source, timeout))
             for source in sources
         ]
-        for source, poll in zip(sources, polls, strict=True):
-            try:
-                listed = poll.result()
-            except adapters.SourceError as error:
-                store.add_failed_poll(run_id, source.name, str(error))
-                failures.append(f"{source.name}: {error}")
+        channel_polls = [
+            (channel.name, pool.submit(adapters.fetch_posts, http, channel, timeout))
+            for channel in channels
+        ]
+        for name, poll in polls:
+            if (listed := answer(name, poll)) is None:
                 continue
-            if not store.was_polled(source.name):
+            if not store.was_polled(name):
                 listed = [baselined(vacancy) for vacancy in listed]
-            store.add_poll(run_id, source.name, listed, now)
+            store.add_poll(run_id, name, listed, now)
+        for name, channel_poll in channel_polls:
+            if (posts := answer(name, channel_poll)) is not None:
+                store.add_posts(run_id, name, posts)
+    return failures
+
+
+def parse_posts(
+    workspace: Workspace,
+    store: Store,
+    run_id: int,
+    http: httpx.Client,
+    evaluation: Evaluation,
+    runner: BatchRunner,
+    now: datetime,
+) -> list[str]:
+    """Turn the waiting posts into vacancies and read the original vacancies they link to.
+
+    Posts older than the oldest vacancy the candidate accepts are left alone. Each post is stored once its links
+    are read. A failed batch leaves its posts waiting for the next run. Returns the failed batches, each with the
+    reason.
+    """
+    conditions = workspace.profile.hard_conditions
+    queue = [
+        post
+        for post in store.unparsed_posts()
+        if not is_too_old(post.published_at, conditions, now)
+    ]
+    original_vacancies = OriginalVacancies(
+        http, workspace.sources.board, workspace.settings.source_timeout
+    )
+
+    def parse(batch: Sequence[Post]) -> BatchCall[PostResult]:
+        return lambda name: evaluation.parse_posts(name, batch)
+
+    def record(results: Sequence[PostResult]) -> None:
+        parsed = {result.key: result.vacancies for result in results}
+        # In the order posted, whatever the order of the answer.
+        for post in queue:
+            if post.key in parsed:
+                outcome = read_links(
+                    post, parsed[post.key], original_vacancies, store.vacancy
+                )
+                store.add_parsed_post(run_id, post, outcome, now)
+
+    return runner.run("posts", queue, parse, record)
+
+
+def apply_hard_conditions(workspace: Workspace, store: Store, now: datetime) -> None:
+    """Drop what breaks a hard condition from everything in the queue."""
     # Vacancies left by earlier runs too: they have aged, and the candidate profile may have changed.
     to_check = deque([*store.awaiting_triage(), *store.awaiting_score()])
     while to_check:
@@ -121,10 +191,9 @@ def collect(
         if condition := failed_condition(vacancy, workspace.profile, now):
             # Its duplicates are on their own now, and may break a condition as well.
             to_check.extend(store.set_filtered(vacancy.key, condition))
-    return failures
 
 
-def due_sources(sources: Sources, polled_today: set[str]) -> list[Source]:
+def due_sources(sources: Sources, polled_today: set[str]) -> list[VacancySource]:
     """The enabled sources, without the daily ones an earlier run of the day has polled, even if the poll failed."""
     boards = [
         board
@@ -152,21 +221,21 @@ def baselined(vacancy: Vacancy) -> Vacancy:
 
 
 def evaluate(
-    workspace: Workspace, store: Store, run_id: int, evaluator: Evaluator, now: datetime
-) -> tuple[list[str], str | None]:
+    store: Store,
+    run_id: int,
+    evaluation: Evaluation,
+    runner: BatchRunner,
+    cap: int,
+    now: datetime,
+) -> list[str]:
     """Triage what waits for it, then score everything that passed, in this run or an earlier one.
 
-    At most `max_candidates` go to triage, the rest are carried over. Each batch's results are stored as it
-    returns. A failed batch leaves its vacancies in the queue for the next run.
-
-    Returns the failed batches, each with the reason, and why the subscription gave no more answers, if it did not.
+    At most `cap` vacancies go to triage, the rest are carried over. Each batch's results are stored as it returns.
+    A failed batch leaves its vacancies in the queue for the next run. Returns the failed batches, each with the
+    reason.
     """
-    settings = workspace.settings
-    evaluation = Evaluation(workspace, evaluator, workspace.runs_dir / str(run_id))
-    runner = BatchRunner(settings.batch_size, settings.concurrency)
-
     waiting = store.awaiting_triage()
-    carried_over = store.carry_over_beyond(settings.max_candidates)
+    carried_over = store.carry_over_beyond(cap)
     # In the order found: a possible duplicate is an earlier vacancy.
     queue = [vacancy for vacancy in waiting if vacancy.key not in carried_over]
     found = find_possible_duplicates(queue, store.judged(now - DUPLICATE_WINDOW))
@@ -185,13 +254,12 @@ def evaluate(
         triage,
         lambda results: store.add_triage_results(run_id, results),
     )
-    failures += runner.run(
+    return failures + runner.run(
         "score",
         store.awaiting_score(),
         score,
         lambda results: store.add_score_results(run_id, results),
     )
-    return failures, runner.limit_reason
 
 
 def archive(workspace: Workspace, run_id: int, digest: Digest, now: datetime) -> Path:

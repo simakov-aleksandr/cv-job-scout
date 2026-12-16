@@ -31,6 +31,8 @@ class ServiceBlock:
     failed_sources: Sequence[str]
     # By name, how many runs in a row each has failed or listed nothing.
     broken_sources: Mapping[str, int]
+    # By channel, how many of its links to vacancies could not be read.
+    unread_links: Mapping[str, int]
     failed_batches: Sequence[str]
     # Why the subscription gave no more answers, if it did not.
     limit_reason: str | None
@@ -42,6 +44,10 @@ class ServiceBlock:
         lines += [
             f"Source broken: {source}: failed or listed nothing {runs} runs in a row"
             for source, runs in self.broken_sources.items()
+        ]
+        lines += [
+            f"{channel}: {count} link{'' if count == 1 else 's'} not read"
+            for channel, count in self.unread_links.items()
         ]
         lines += [f"Model call failed: {failure}" for failure in self.failed_batches]
         if self.limit_reason:

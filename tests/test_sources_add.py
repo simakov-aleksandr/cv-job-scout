@@ -6,9 +6,9 @@ from typing import Any
 import pytest
 
 from cv_job_scout.cli import main
-from cv_job_scout.sources.config import Board
+from cv_job_scout.sources.config import Board, TelegramChannel
 from cv_job_scout.workspace import load_workspace
-from tests.conftest import LINEAR_BOARD, SOURCES, Scout
+from tests.conftest import FIXTURES, LINEAR_BOARD, SOURCES, Scout
 from tests.test_board_adapters import recorded
 
 METABASE_URL = "https://jobs.lever.co/metabase"
@@ -370,3 +370,71 @@ def test_ashby_boards_are_the_same_in_any_case(
     assert add(scout, "https://jobs.ashbyhq.com/Linear") == 0
 
     assert "already" in capsys.readouterr().out
+
+
+CHANNEL_PREVIEW = "https://t.me/s/dev_connectablejobs"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://t.me/dev_connectablejobs",
+        "t.me/s/dev_connectablejobs",
+        "https://t.me/dev_connectablejobs/2415?single",
+    ],
+)
+def test_a_telegram_channel_is_probed_and_appended(
+    scout: Scout, capsys: pytest.CaptureFixture[str], url: str
+) -> None:
+    preview = (FIXTURES / "telegram_preview.html").read_text(encoding="utf-8")
+    scout.boards.answers = {CHANNEL_PREVIEW: preview}
+
+    assert add(scout, url) == 0
+
+    sources = load_workspace(scout.folder).sources
+    assert sources.telegram == [TelegramChannel(channel="dev_connectablejobs")]
+    assert [board.name for board in sources.board] == ["ashby:linear"]
+    assert "telegram:dev_connectablejobs, 20 posts" in capsys.readouterr().out
+
+    assert add(scout, "https://t.me/Dev_ConnectableJobs") == 0
+
+    assert f"already there: {sources_file(scout)}:7" in capsys.readouterr().out
+    assert load_workspace(scout.folder).sources == sources
+
+
+def test_a_channel_that_does_not_answer_is_added_only_by_force(
+    scout: Scout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert add(scout, "https://t.me/dev_connectablejobs") == 1
+
+    error = capsys.readouterr().err
+    assert "telegram:dev_connectablejobs: HTTP 404" in error
+    assert "--force" in error
+    assert sources_file(scout).read_text(encoding="utf-8") == SOURCES
+
+    assert add(scout, "https://t.me/dev_connectablejobs", "--force") == 0
+
+    assert len(load_workspace(scout.folder).sources.telegram) == 1
+
+
+@pytest.mark.parametrize(
+    ("url", "options", "problem"),
+    [
+        ("https://t.me/+qjuoSC5xsotlNjEy", [], "public channel"),
+        ("https://t.me/joinchat/AAAAAE", [], "public channel"),
+        ("https://t.me/c/1234567890/12", [], "public channel"),
+        ("https://t.me/dev_connectablejobs", ["--company", "A"], "--company"),
+    ],
+)
+def test_what_is_not_a_public_channel_is_not_added(
+    scout: Scout,
+    capsys: pytest.CaptureFixture[str],
+    url: str,
+    options: list[str],
+    problem: str,
+) -> None:
+    assert add(scout, url, *options) == 1
+
+    assert problem in capsys.readouterr().err
+    assert scout.boards.requested == []
+    assert sources_file(scout).read_text(encoding="utf-8") == SOURCES

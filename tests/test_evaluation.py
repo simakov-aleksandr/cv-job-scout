@@ -213,6 +213,7 @@ def test_a_run_keeps_what_the_models_got_and_answered(scout: Scout) -> None:
 
     run_dir = scout.folder / "data" / "runs" / str(result.run_id)
     assert sorted(path.name for path in run_dir.iterdir()) == [
+        "posts-prompt.md",
         "score-01-input.json",
         "score-01-output.json",
         "score-prompt.md",

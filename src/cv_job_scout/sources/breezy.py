@@ -3,17 +3,14 @@
 The text is in the page's JSON-LD JobPosting. Some pages have none: theirs is taken from the description block.
 """
 
-import json
-import re
 from typing import Any
 
 import httpx
 
-from cv_job_scout.models import Salary, SalaryPeriod, Vacancy, WorkplaceType
+from cv_job_scout.models import Vacancy, WorkplaceType
 from cv_job_scout.sources.board_fields import (
     place_names,
     required_description,
-    stated_salary,
 )
 from cv_job_scout.sources.config import Board
 from cv_job_scout.sources.html_text import (
@@ -21,19 +18,15 @@ from cv_job_scout.sources.html_text import (
     join_sections,
     text_of_class,
 )
+from cv_job_scout.sources.job_posting import job_postings, salary
 
 BOARD_URL = "https://{slug}.breezy.hr/json"
-LD_JSON = re.compile(
-    r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>',
-    re.DOTALL | re.IGNORECASE,
-)
 # `remote_details.value` of a place marked remote, which hybrid places are too.
 REMOTE_TYPES: dict[str, WorkplaceType] = {
     "remote": "remote",
     "remote-location": "remote",
     "hybrid": "hybrid",
 }
-SALARY_PERIODS: dict[str, SalaryPeriod] = {"MONTH": "month", "YEAR": "year"}
 
 
 def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
@@ -59,7 +52,7 @@ def fetch_page(http: httpx.Client, url: str) -> str:
 
 def normalize(board: Board, job: dict[str, Any], page: str) -> Vacancy:
     """A vacancy from its place in the list and its page."""
-    posting = job_posting(page)
+    posting = next(iter(job_postings(page)), None)
     description = required_description(
         html_to_text(posting.get("description") or "")
         if posting
@@ -88,16 +81,8 @@ def normalize(board: Board, job: dict[str, Any], page: str) -> Vacancy:
         workplace_type=offered,
         published_at=job.get("published_date"),
         text=join_sections([description, f"Salary: {pay}" if pay else ""]),
-        salary=salary((posting or {}).get("baseSalary") or {}),
+        salary=salary(posting or {}),
     )
-
-
-def job_posting(page: str) -> dict[str, Any] | None:
-    for script in LD_JSON.findall(page):
-        data = json.loads(script)
-        if isinstance(data, dict) and data.get("@type") == "JobPosting":
-            return data
-    return None
 
 
 def workplace_type(place: dict[str, Any]) -> WorkplaceType | None:
@@ -115,13 +100,3 @@ def location(places: list[dict[str, Any]]) -> str | None:
         if workplace_type(place) == "remote"
     )
     return f"{names} ({reach})" if names and reach else names
-
-
-def salary(stated: dict[str, Any]) -> Salary | None:
-    amount = stated.get("value") or {}
-    return stated_salary(
-        amount.get("minValue"),
-        amount.get("maxValue"),
-        stated.get("currency"),
-        SALARY_PERIODS.get(amount.get("unitText") or ""),
-    )

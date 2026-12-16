@@ -8,6 +8,7 @@ class ModelSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    posts: str = Field(default="haiku", min_length=1)
     triage: str = Field(default="haiku", min_length=1)
     score: str = Field(default="sonnet", min_length=1)
 
@@ -25,7 +26,7 @@ class Settings(BaseModel):
 
     # Vacancies that go to triage in one run. The rest wait for the next one.
     max_candidates: int = Field(default=80, gt=0)
-    # Vacancies per model call.
+    # Vacancies, or Telegram posts, per model call.
     batch_size: int = Field(default=10, gt=0)
     # Model calls at a time.
     concurrency: int = Field(default=4, gt=0)

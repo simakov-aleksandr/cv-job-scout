@@ -124,8 +124,8 @@ class Slow:
 
 @dataclass
 class FakeBoards:
-    """Recorded answers by request URL: a JSON body, an XML or HTML text, a Slow answer, or an HTTP status to fail with.
-    Others are a 404.
+    """Recorded answers by request URL: a JSON body, an XML or HTML text, a Slow answer, a whole response, or an HTTP
+    status to fail with. Others are a 404.
     """
 
     answers: dict[str, Any] = field(default_factory=dict)
@@ -139,6 +139,8 @@ class FakeBoards:
                 return self.telegram.answer(request)
             self.requested.append(str(request.url))
             recorded = self.answers.get(str(request.url), 404)
+            if isinstance(recorded, httpx.Response):
+                return recorded
             if isinstance(recorded, int):
                 return httpx.Response(recorded)
             if isinstance(recorded, Slow):
@@ -154,10 +156,12 @@ class FakeBoards:
 class FakeEvaluator:
     """Answers as the models would: every vacancy passes triage and scores 50 unless told otherwise.
 
+    `posts` are the vacancies found in a post, by the post's key, none unless told otherwise.
     `decisions` are what triage says about a vacancy's possible duplicates, "different" unless told otherwise.
     `failing` stages raise as a broken `claude` does. `distort` changes an answer before it is returned.
     """
 
+    posts: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     rejected: dict[str, str] = field(default_factory=dict)
     decisions: dict[str, str] = field(default_factory=dict)
     scores: dict[str, int] = field(default_factory=dict)
@@ -171,10 +175,23 @@ class FakeEvaluator:
         self.calls.append(call)
         if call.stage in self.failing:
             raise EvaluationError("claude is down")
-        result = self.triage if call.stage == "triage" else self.score
+        result = {"posts": self.parse, "triage": self.triage, "score": self.score}[
+            call.stage
+        ]
         return self.distort(
-            call, {"results": [result(vacancy) for vacancy in batch_vacancies(call)]}
+            call, {"results": [result(item) for item in batch_items(call)]}
         )
+
+    def parse(self, post: dict[str, Any]) -> dict[str, object]:
+        unstated = dict.fromkeys(
+            ("link", "location", "is_remote", "workplace_type", "salary")
+        )
+        return {
+            "key": post["key"],
+            "vacancies": [
+                unstated | vacancy for vacancy in self.posts.get(post["key"], [])
+            ],
+        }
 
     def triage(self, vacancy: dict[str, Any]) -> dict[str, object]:
         key = vacancy["key"]
@@ -205,9 +222,9 @@ class FakeEvaluator:
         }
 
     def keys(self, stage: Stage) -> list[list[str]]:
-        """The vacancies of each call of the stage so far."""
+        """The vacancies, or the posts, of each call of the stage so far."""
         return [
-            [vacancy["key"] for vacancy in batch_vacancies(call)]
+            [item["key"] for item in batch_items(call)]
             for call in self.calls
             if call.stage == stage
         ]
@@ -218,12 +235,14 @@ class FakeEvaluator:
             vacancy["key"]: vacancy["possible_duplicates"]
             for call in self.calls
             if call.stage == "triage"
-            for vacancy in batch_vacancies(call)
+            for vacancy in batch_items(call)
         }
 
 
-def batch_vacancies(call: ModelCall) -> list[dict[str, Any]]:
-    return json.loads(call.batch)["vacancies"]
+def batch_items(call: ModelCall) -> list[dict[str, Any]]:
+    """The vacancies of the batch, or its posts."""
+    [items] = json.loads(call.batch).values()
+    return items
 
 
 def rubric(score: int) -> dict[str, int]:

@@ -1,4 +1,4 @@
-"""Evaluates batches of vacancies: builds each model call from the workspace and checks what comes back."""
+"""Evaluates batches of vacancies and parses batches of posts: builds each model call from the workspace and checks what comes back."""
 
 import json
 from collections import Counter
@@ -9,7 +9,14 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from cv_job_scout.evaluator import EvaluationError, Evaluator, ModelCall, Stage
-from cv_job_scout.models import PossibleDuplicate, ScoreResult, TriageResult, Vacancy
+from cv_job_scout.models import (
+    PossibleDuplicate,
+    Post,
+    PostResult,
+    ScoreResult,
+    TriageResult,
+    Vacancy,
+)
 from cv_job_scout.validation import problems
 from cv_job_scout.workspace import Workspace
 
@@ -34,7 +41,7 @@ class Answer[Result: BaseModel](BaseModel, extra="forbid"):
 class Evaluation:
     """The model calls of one run. `run_dir` keeps the prompts, and the input and output of every call.
 
-    Both stages raise EvaluationError when the batch got no valid answer. An answer is taken whole or not at all.
+    Every stage raises EvaluationError when the batch got no valid answer. An answer is taken whole or not at all.
     `name` is the call's own: its files are named after it. Calls may run in several threads at once.
     """
 
@@ -49,11 +56,30 @@ class Evaluation:
         ]
         self._resumes = [resume.name for resume in workspace.profile.resumes]
         run_dir.mkdir(parents=True, exist_ok=True)
-        stages: tuple[Stage, ...] = ("triage", "score")
+        stages: tuple[Stage, ...] = ("posts", "triage", "score")
         for stage in stages:
             self._prompt_file(stage).write_text(
                 system_prompt(workspace, stage), encoding="utf-8"
             )
+
+    def parse_posts(self, name: str, posts: Sequence[Post]) -> list[PostResult]:
+        shown = [
+            {
+                "key": post.key,
+                "text": post.text,
+                "links": [
+                    {"number": number, "title": link.title}
+                    for number, link in enumerate(post.links, start=1)
+                ],
+            }
+            for post in posts
+        ]
+        answer = Answer[PostResult]
+        model = self._workspace.settings.models.posts
+        schema = answer.model_json_schema()
+        results = self._call("posts", name, model, schema, answer, shown)
+        check_links(results, posts)
+        return results
 
     def triage(
         self,
@@ -93,16 +119,16 @@ class Evaluation:
     def _prompt_file(self, stage: Stage) -> Path:
         return self._run_dir / f"{stage}-prompt.md"
 
-    def _call[Result: (TriageResult, ScoreResult)](
+    def _call[Result: (PostResult, TriageResult, ScoreResult)](
         self,
         stage: Stage,
         name: str,
         model: str,
         schema: dict[str, Any],
         answer_type: type[Answer[Result]],
-        vacancies: Sequence[dict[str, Any]],
+        items: Sequence[dict[str, Any]],
     ) -> list[Result]:
-        batch = to_json({"vacancies": vacancies})
+        batch = to_json({"posts" if stage == "posts" else "vacancies": items})
         self._keep(f"{name}-input.json", batch)
         timeout = self._workspace.settings.model_timeout
         call = ModelCall(stage, model, self._prompt_file(stage), schema, batch, timeout)
@@ -112,7 +138,7 @@ class Evaluation:
             results = answer_type.model_validate(answer).results
         except ValidationError as error:
             raise EvaluationError("; ".join(problems(error))) from error
-        check_keys([r.key for r in results], [v["key"] for v in vacancies])
+        check_keys([r.key for r in results], [item["key"] for item in items])
         return results
 
     def _keep(self, name: str, text: str) -> None:
@@ -126,7 +152,12 @@ def shown_fields(vacancy: Vacancy) -> dict[str, Any]:
 
 
 def system_prompt(workspace: Workspace, stage: Stage) -> str:
-    """The stage's instructions, then the candidate profile and every resume in full (ADR 0004)."""
+    """The stage's instructions, then the candidate profile and every resume in full (ADR 0004).
+
+    Parsing posts is the same for every candidate and takes the instructions alone.
+    """
+    if stage == "posts":
+        return workspace.prompt(stage)
     profile = workspace.profile
     conditions = profile.hard_conditions
     facts = profile.candidate.model_dump(exclude_defaults=True)
@@ -193,8 +224,21 @@ def check_offered(
         raise EvaluationError("; ".join(wrong))
 
 
+def check_links(results: Sequence[PostResult], posts: Sequence[Post]) -> None:
+    """The model names only the links its posts have."""
+    link_counts = {post.key: len(post.links) for post in posts}
+    wrong = [
+        f"{result.key} has no link {vacancy.link}"
+        for result in results
+        for vacancy in result.vacancies
+        if vacancy.link and vacancy.link > link_counts[result.key]
+    ]
+    if wrong:
+        raise EvaluationError("; ".join(wrong))
+
+
 def check_keys(answered: list[str], batch: list[str]) -> None:
-    """Every vacancy of the batch has exactly one result, and nothing else has any."""
+    """Every vacancy or post of the batch has exactly one result, and nothing else has any."""
     wrong = [
         f"more than one result for {key}"
         for key, count in Counter(answered).items()

@@ -76,6 +76,67 @@ class Vacancy(BaseModel):
     hard_condition: HardCondition | None = None
 
 
+class PostLink(BaseModel):
+    """A link of a post that points to a vacancy."""
+
+    model_config = ConfigDict(frozen=True)
+
+    url: str
+    # The role the link's text names, if it names one.
+    title: str | None
+
+
+class Post(BaseModel):
+    """A post of a Telegram channel."""
+
+    model_config = ConfigDict(frozen=True)
+
+    key: str
+    source: str
+    url: str
+    published_at: AwareDatetime | None
+    # Each of the links is marked after its words: `[link 1]` is the first of them.
+    text: str
+    links: tuple[PostLink, ...]
+
+
+class PostVacancy(BaseModel):
+    """A vacancy the model found in a post."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    title: str = Field(min_length=1)
+    # Empty when the post does not name it.
+    company: str
+    text: str = Field(min_length=1)
+    # The number of the post's link to this vacancy.
+    link: int | None = Field(ge=1)
+    location: str | None
+    is_remote: bool | None
+    workplace_type: WorkplaceType | None
+    salary: Salary | None
+
+
+class PostResult(BaseModel):
+    """The vacancies of one post."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    key: str
+    vacancies: list[PostVacancy]
+
+
+class PostOutcome(BaseModel):
+    """What a post gave once its links were read."""
+
+    model_config = ConfigDict(frozen=True)
+
+    vacancies: list[Vacancy]
+    # Keys of the vacancies seen before, whose links were not read again.
+    seen: list[str]
+    unread_links: int
+
+
 class PossibleDuplicate(BaseModel):
     """An earlier vacancy of the same company with a similar title, as triage sees it."""
 
