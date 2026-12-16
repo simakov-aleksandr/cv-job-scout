@@ -145,6 +145,8 @@ Done when a digest has arrived in Telegram. One that says there are no new match
 
 ## 8. Schedule
 
+A scheduled run does not start without the bot's token and chat id in `.env`. If the candidate skipped step 6, return to it first.
+
 Ask when they want digests, in local time. The default is 09:00 and 18:00. For other times, set `times` under `[schedule]` in `cv-job-scout.toml`. Run `cv-job-scout schedule install`, then `cv-job-scout schedule status`.
 
 On Windows, `install` prints steps instead: walk the candidate through them.
