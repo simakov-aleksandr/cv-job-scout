@@ -11,6 +11,7 @@ import httpx
 
 from cv_job_scout.evaluator import ClaudeEvaluator, Evaluator
 from cv_job_scout.pipeline import run
+from cv_job_scout.sources.adding import NotAddedError, add_board
 from cv_job_scout.telegram import (
     MissingSecretsError,
     TelegramBot,
@@ -53,6 +54,10 @@ def main(
     with http or httpx.Client(timeout=HTTP_TIMEOUT) as client:
         if args.command == "telegram":
             return telegram_test_command(folder, client)
+        if args.command == "sources":
+            return sources_add_command(
+                folder, client, args.url, args.company, force=args.force
+            )
         return run_command(
             folder,
             client,
@@ -96,7 +101,29 @@ def build_parser() -> argparse.ArgumentParser:
         "test", help="send a test message to your chat"
     )
     add_workspace_option(test)
+    sources = commands.add_parser("sources", help="change the workspace's sources")
+    add = sources.add_subparsers(dest="action", required=True).add_parser(
+        "add", help="check that a company's board answers and add it to sources.toml"
+    )
+    add.add_argument("url", help="the board, or any vacancy on it")
+    add.add_argument(
+        "--company",
+        type=company_name,
+        help="the employer's name; default: as the board gives it, or else from the URL",
+    )
+    add.add_argument(
+        "--force",
+        action="store_true",
+        help="add the board even if it does not answer or has no vacancies",
+    )
+    add_workspace_option(add)
     return parser
+
+
+def company_name(value: str) -> str:
+    if not (name := value.strip()):
+        raise argparse.ArgumentTypeError("must not be empty")
+    return name
 
 
 def add_workspace_option(command: argparse.ArgumentParser) -> None:
@@ -186,6 +213,20 @@ def log_failure(folder: Path, failure: str, now: datetime, details: str = "") ->
             )
     except OSError as error:
         print(f"{path}: {error}\n{details}", file=sys.stderr)
+
+
+def sources_add_command(
+    folder: Path, http: httpx.Client, url: str, company: str | None, *, force: bool
+) -> int:
+    try:
+        print(add_board(folder, http, url, company, force=force))
+    except WorkspaceError as error:
+        print(error, file=sys.stderr)
+        return 2
+    except NotAddedError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
 
 
 def telegram_test_command(folder: Path, http: httpx.Client) -> int:

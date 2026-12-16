@@ -36,6 +36,12 @@ def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
     return [normalize(board, jobs) for jobs in listings.values()]
 
 
+def fetch_company(http: httpx.Client, board: Board) -> str | None:
+    response = http.get(BOARD_URL.format(slug=board.slug), params={"details": "true"})
+    response.raise_for_status()
+    return response.json().get("name")
+
+
 def normalize(board: Board, listings: list[dict[str, Any]]) -> Vacancy:
     """A vacancy of the widget's answer, from all its listings."""
     job = listings[0]

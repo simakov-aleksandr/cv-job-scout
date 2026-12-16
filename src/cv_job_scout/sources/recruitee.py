@@ -3,6 +3,7 @@
 The key has the offer's slug, the last part of its page's address, not its numeric id.
 """
 
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,6 +15,10 @@ from cv_job_scout.sources.config import Board
 from cv_job_scout.sources.html_text import html_to_text, join_sections
 
 BOARD_URL = "https://{slug}.recruitee.com/api/offers/"
+# The same API on the company's own domain.
+SITE_URL = "https://{host}/api/offers/"
+# An offer's `mailbox_email`.
+MAILBOX = re.compile(r"[^@]+@([^@.]+)\.recruitee\.com")
 # For example "2026-10-08 12:48:05 UTC".
 PUBLISHED_AT = "%Y-%m-%d %H:%M:%S UTC"
 # The offer's flags. An offer may set several: the candidate chooses.
@@ -26,9 +31,27 @@ SALARY_PERIODS: dict[str, SalaryPeriod] = {"month": "month", "year": "year"}
 
 
 def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
-    response = http.get(BOARD_URL.format(slug=board.slug))
+    offers = fetch_offers(http, BOARD_URL.format(slug=board.slug))
+    return [normalize(board, offer) for offer in offers]
+
+
+def fetch_company(http: httpx.Client, board: Board) -> str | None:
+    offers = fetch_offers(http, BOARD_URL.format(slug=board.slug))
+    return offers[0].get("company_name") if offers else None
+
+
+def fetch_slug(http: httpx.Client, host: str) -> str:
+    """The slug of a careers site on the company's own domain, taken from the mailbox of one of its offers."""
+    for offer in fetch_offers(http, SITE_URL.format(host=host)):
+        if mailbox := MAILBOX.fullmatch(offer.get("mailbox_email") or ""):
+            return mailbox[1]
+    raise ValueError("no offer names the site's slug")
+
+
+def fetch_offers(http: httpx.Client, url: str) -> list[dict[str, Any]]:
+    response = http.get(url)
     response.raise_for_status()
-    return [normalize(board, offer) for offer in response.json()["offers"]]
+    return response.json()["offers"]
 
 
 def normalize(board: Board, offer: dict[str, Any]) -> Vacancy:

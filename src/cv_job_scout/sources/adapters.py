@@ -1,6 +1,7 @@
 """Reads any source through its adapter: its raw answer in, vacancies out."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 
 import httpx
 
@@ -58,6 +59,16 @@ VACANCY_READERS: dict[BoardAdapter, Callable[[httpx.Client, Board, str], Vacancy
     "lever": lever.fetch_vacancy,
     "workable": workable.fetch_vacancy,
 }
+# Boards whose API names the company.
+COMPANY_READERS: dict[BoardAdapter, Callable[[httpx.Client, Board], str | None]] = {
+    "greenhouse": greenhouse.fetch_company,
+    "workable": workable.fetch_company,
+    "recruitee": recruitee.fetch_company,
+    "teamtailor": teamtailor.fetch_company,
+    "rippling": rippling.fetch_company,
+    "bamboohr": bamboohr.fetch_company,
+    "breezy": breezy.fetch_company,
+}
 
 
 class SourceError(Exception):
@@ -94,6 +105,29 @@ def fetch_vacancy(http: httpx.Client, board: Board, vacancy_id: str) -> Vacancy 
             and error.response.status_code == httpx.codes.NOT_FOUND
         ):
             return None
+        raise SourceError(failure_reason(error)) from error
+
+
+def fetch_company(http: httpx.Client, board: Board, timeout: float) -> str | None:
+    """The company's name as the board's API gives it, None if it does not. Raises SourceError."""
+    read = COMPANY_READERS.get(board.adapter)
+    if read is None:
+        return None
+    with any_failure_as_source_error():
+        return (read(with_deadline(http, timeout), board) or "").strip() or None
+
+
+def fetch_recruitee_slug(http: httpx.Client, host: str, timeout: float) -> str:
+    """The slug of a Recruitee careers site on the company's own domain. Raises SourceError."""
+    with any_failure_as_source_error():
+        return recruitee.fetch_slug(with_deadline(http, timeout), host)
+
+
+@contextmanager
+def any_failure_as_source_error() -> Generator[None]:
+    try:
+        yield
+    except Exception as error:
         raise SourceError(failure_reason(error)) from error
 
 
