@@ -1,0 +1,34 @@
+{
+  "meta": {},
+  "result": {
+    "jobOpening": {
+      "jobOpeningShareUrl": "https://readymag.bamboohr.com/careers/82",
+      "jobOpeningName": "QA Engineer",
+      "jobOpeningStatus": "Open",
+      "jobCategoryId": null,
+      "departmentId": "18581",
+      "departmentLabel": "Engineering",
+      "employmentStatusLabel": "Contractor",
+      "employmentType": null,
+      "location": {
+        "city": null,
+        "state": null,
+        "postalCode": null,
+        "addressCountry": null
+      },
+      "atsLocation": {
+        "country": null,
+        "countryId": null,
+        "state": null,
+        "city": null
+      },
+      "description": "<p><span style=\"font-family: Inter, sans-serif; font-size: 14pt; font-weight: bold\">QA engineer</span></p>\n<p><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">We’re looking for an experienced QA engineer to help us build a better web product. You should have extensive experience testing web applications, a strong understanding of UI/UX, and experience applying shift-left testing practices throughout the development process.</span></p>\n<p><br></p>\n<p><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">Analytical thinking and genuine curiosity about how things work are essential to the role. You’ll collaborate closely with development teams from the early stages, contribute to the growth of our testing practices, suggest process improvements, and help shape the product itself as an active user.<br></span><br></p>\n<p><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">This is a remote position under a service agreement. Our engineering team typically starts the workday around 10 AM (GMT+1), so we’re looking for someone within ±4 hours of this time zone to make sure we have enough overlap to stay connected.</span></p>\n<p><span style=\"font-family: Inter, sans-serif; font-size: 12pt\"><br><span style=\"font-weight: bold\">Who we are<br></span></span><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">Readymag is a design tool for creating websites, landing pages, portfolios, magazines, editorials, and presentations.<br><br>We’re a fully distributed team with a strong international user community and client-oriented service. We value a culture of questions and curiosity with a ‘measure what can be measured’ approach.</span></p>\n<p><br></p>\n<p><span style=\"font-family: Inter, sans-serif; font-size: 12pt; font-weight: bold\">What you’ll do</span></p>\n<ul>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">Work closely with developers, designers, and other product stakeholders throughout the development process—from requirements and design to implementation and release—to identify risks early and ensure product quality;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">Review business and technical documentation to spot gaps, ambiguities, and potential risks, making sure requirements are clear, complete, and testable;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">Manually test complex features and user flows;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">Define and refine acceptance criteria and edge cases together with the team;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">Write clear, actionable bug reports and maintain test documentation.</span></li>\n</ul>\n<p><span style=\"font-family: Inter, sans-serif; font-size: 12pt; font-weight: bold\"><br>What you’ll bring</span></p>\n<ul>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">3+ years of software testing experience, with a strong focus on web applications and UI/UX validation, plus hands-on experience testing payment flows;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">A solid understanding of QA methodologies and the software development lifecycle;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">Hands-on experience with shift-left testing, including early involvement in reviewing requirements, validating designs, and identifying potential risks;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">Experience creating test documentation, including user scenario-based checklists and clear, well-structured bug reports;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">A working knowledge of HTML, CSS, and browser developer tools;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">An analytical mindset and strong attention to detail;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">The ability to work effectively in a startup environment with evolving documentation both independently and collaboratively while taking ownership and showing initiative.</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">Strong written and verbal communication skills, since you’ll work closely with both business stakeholders and developers;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">Good written and spoken English.</span></li>\n</ul>\n<p><span style=\"font-family: Inter, sans-serif; font-size: 12pt; font-weight: bold\"><br>What happens next</span></p>\n<ul>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">A 45-minute call with our talent acquisition partner, where you’ll have the opportunity to ask any questions about the role;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">An interview with our QA team;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">A test assignment;</span></li>\n<li><span style=\"font-family: Inter, sans-serif; font-size: 12pt\">A final call with Diana Kasay, Readymag’s chief executive officer.</span></li>\n</ul>\n<p><span style=\"font-family: Inter, sans-serif; font-size: 12pt\"><br>A few days after the final stage, we’ll reach out to you with a decision.</span></p>\n<p><span style=\"font-size: 12pt; font-weight: bold\"><br>How to apply</span></p>\n<p><span style=\"color: rgb(67, 67, 67); font-size: 12pt\"><span style=\"color: rgb(72, 65, 63)\">Please use our application form to submit your CV and other necessary details. The form includes mandatory fields, and providing the requested information will be enough for us to review your application. In the \"address\" field, just indicating your country will be sufficient. If your experience matches our requirements, we'll reach out to schedule the next steps. <br>Thank you!</span></span></p>",
+      "compensation": null,
+      "datePosted": "2026-08-31",
+      "minimumExperience": "Experienced",
+      "locationType": "1",
+      "seekPromoted": false,
+      "aiProcessingDisclosureEnabled": false
+    }
+  }
+}

@@ -21,6 +21,12 @@ components:
   recruitee: { in: src/cv_job_scout/sources/recruitee.py }
   teamtailor: { in: src/cv_job_scout/sources/teamtailor.py }
   personio: { in: src/cv_job_scout/sources/personio.py }
+  rippling: { in: src/cv_job_scout/sources/rippling.py }
+  freshteam: { in: src/cv_job_scout/sources/freshteam.py }
+  bamboohr: { in: src/cv_job_scout/sources/bamboohr.py }
+  breezy: { in: src/cv_job_scout/sources/breezy.py }
+  gem: { in: src/cv_job_scout/sources/gem.py }
+  deadline: { in: src/cv_job_scout/sources/deadline.py }
   board_fields: { in: src/cv_job_scout/sources/board_fields.py }
   xml_feed: { in: src/cv_job_scout/sources/xml_feed.py }
   html_text: { in: src/cv_job_scout/sources/html_text.py }
@@ -54,7 +60,7 @@ rules:
   store:
     may_depend_on: [models]
   adapters:
-    may_depend_on: [ashby, greenhouse, lever, workable, recruitee, teamtailor, personio, source_config, models]
+    may_depend_on: [ashby, greenhouse, lever, workable, recruitee, teamtailor, personio, rippling, freshteam, bamboohr, breezy, gem, deadline, source_config, models]
   ashby:
     may_depend_on: [html_text, source_config, models]
   greenhouse:
@@ -69,6 +75,18 @@ rules:
     may_depend_on: [board_fields, xml_feed, html_text, source_config, models]
   personio:
     may_depend_on: [board_fields, xml_feed, html_text, source_config, models]
+  rippling:
+    may_depend_on: [board_fields, html_text, source_config, models]
+  freshteam:
+    may_depend_on: [html_text, source_config, models]
+  bamboohr:
+    may_depend_on: [board_fields, html_text, source_config, models]
+  breezy:
+    may_depend_on: [board_fields, html_text, source_config, models]
+  gem:
+    may_depend_on: [board_fields, html_text, source_config, models]
+  deadline:
+    may_depend_on: []
   board_fields:
     may_depend_on: [models]
   xml_feed:

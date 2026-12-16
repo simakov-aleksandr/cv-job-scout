@@ -9,6 +9,11 @@
 #              recruitee   <slug>.recruitee.com, even when the careers site has its own domain
 #              teamtailor  the careers site's whole host, for example acme.teamtailor.com or careers.acme.com
 #              personio    <slug>.jobs.personio.de
+#              rippling    ats.rippling.com/<slug>/jobs
+#              freshteam   <slug>.freshteam.com, even when vacancies open on the company's own site
+#              bamboohr    <slug>.bamboohr.com
+#              breezy      <slug>.breezy.hr
+#              gem         jobs.gem.com/<slug>
 # company    the employer's name, as the digest shows it
 # frequency  "every_run" (default) or "daily": only the first run of the day reads the board
 # enabled    true (default) or false

@@ -23,12 +23,21 @@ def board_table(board: Board) -> str:
     return table + ("eu = true\n" if board.eu else "")
 
 
-def collect(scout: Scout, board: Board, url: str, answer: Any) -> dict[str, Vacancy]:
-    """The vacancies a run stores when `board` is the only source and answers at `url`."""
+def collect(
+    scout: Scout,
+    board: Board,
+    url: str,
+    answer: Any,
+    pages: dict[str, Any] | None = None,
+) -> dict[str, Vacancy]:
+    """The vacancies a run stores when `board` is the only source and answers at `url`.
+
+    `pages` are the answers of the board's vacancies, if it takes a request for each.
+    """
     (scout.folder / "sources.toml").write_text(board_table(board), encoding="utf-8")
-    scout.boards.answers = {url: answer}
+    scout.boards.answers = {url: answer} | (pages or {})
     assert scout.run().failures == []
-    assert scout.boards.requested == [url]
+    assert scout.boards.requested == list(scout.boards.answers)
     vacancies = scout.vacancies()
     assert {vacancy.source for vacancy in vacancies.values()} == {board.name}
     assert {vacancy.company for vacancy in vacancies.values()} == {board.company}
@@ -451,3 +460,462 @@ def test_a_vacancy_open_both_remotely_and_on_site_suits_either_candidate(
     vacancies = collect(scout, board, url, recorded(fixture))
 
     assert vacancies[key].hard_condition is None
+
+
+SCENTBIRD = Board(adapter="rippling", slug="scentbird", company="Scentbird")
+SCENTBIRD_JOBS = "https://api.rippling.com/platform/api/ats/v1/board/scentbird/jobs"
+CLERK = "40a18511-0ec0-4804-af51-846fd6b85e73"
+PAYMENTS = "22292490-c259-475c-82a8-f044a507e753"
+
+
+def scentbird_pages() -> dict[str, Any]:
+    return {
+        f"{SCENTBIRD_JOBS}/{uuid}": recorded(f"rippling_scentbird_{uuid[:8]}.json")
+        for uuid in (CLERK, PAYMENTS)
+    }
+
+
+def test_rippling_board(scout: Scout) -> None:
+    vacancies = collect(
+        scout,
+        SCENTBIRD,
+        SCENTBIRD_JOBS,
+        recorded("rippling_scentbird.json"),
+        scentbird_pages(),
+    )
+
+    assert list(vacancies) == [
+        f"rippling:scentbird:{CLERK}",
+        f"rippling:scentbird:{PAYMENTS}",
+    ]
+    clerk, payments = vacancies.values()
+    assert payments.url == f"https://ats.rippling.com/scentbird/jobs/{PAYMENTS}"
+    assert payments.title == "Senior Product Manager, Payments Optimization"
+    assert payments.location == "Remote (Outside the US)"
+    assert (payments.is_remote, payments.workplace_type) == (True, "remote")
+    assert payments.published_at == datetime(
+        2026, 10, 12, 11, 9, 17, 922000, tzinfo=UTC
+    )
+    assert payments.text.startswith("Senior Product Manager, Payments Optimization\n")
+    assert "\n\nAbout Scentbird\nScentbird inspires fragrance" in payments.text
+    assert "<" not in payments.text
+    assert payments.salary is None
+    # A place that does not say Remote says nothing of remote work.
+    assert (clerk.location, clerk.is_remote, clerk.workplace_type) == (
+        "Somerset, NJ",
+        None,
+        None,
+    )
+
+
+def test_a_rippling_vacancy_listed_once_per_place_is_one_vacancy(scout: Scout) -> None:
+    job = recorded("rippling_scentbird.json")[0]
+    places = [{"label": "Austria"}, {"label": " Remote (EU)"}]
+
+    [vacancy] = collect(
+        scout,
+        SCENTBIRD,
+        SCENTBIRD_JOBS,
+        [job | {"workLocation": place} for place in places],
+        {f"{SCENTBIRD_JOBS}/{CLERK}": scentbird_pages()[f"{SCENTBIRD_JOBS}/{CLERK}"]},
+    ).values()
+
+    assert vacancy.location == "Austria; Remote (EU)"
+    assert (vacancy.is_remote, vacancy.workplace_type) == (True, "remote, onsite")
+
+
+def pay_range(start: float, end: float, **changes: str) -> dict[str, Any]:
+    return {
+        "location": "US",
+        "currency": "USD",
+        "frequency": "YEAR",
+        "rangeStart": start,
+        "rangeEnd": end,
+        "isRemote": False,
+    } | changes
+
+
+@pytest.mark.parametrize(
+    ("ranges", "salary"),
+    [
+        # One range per pay zone.
+        (
+            [pay_range(58320, 92000), pay_range(55080, 87000)],
+            Salary(min=55080, max=92000, currency="USD", period="year"),
+        ),
+        # The top of a zone that states none may be higher than the others'.
+        (
+            [pay_range(58320, 92000), pay_range(55080, 0)],
+            Salary(min=55080, max=None, currency="USD", period="year"),
+        ),
+        ([pay_range(20, 30, frequency="HOUR")], None),
+        # Amounts in different currencies cannot be joined.
+        ([pay_range(58320, 92000), pay_range(50000, 80000, currency="EUR")], None),
+    ],
+)
+def test_rippling_salaries(
+    scout: Scout, ranges: list[dict[str, Any]], salary: Salary | None
+) -> None:
+    url = f"{SCENTBIRD_JOBS}/{CLERK}"
+
+    [vacancy] = collect(
+        scout,
+        SCENTBIRD,
+        SCENTBIRD_JOBS,
+        recorded("rippling_scentbird.json")[:1],
+        {url: scentbird_pages()[url] | {"payRangeDetails": ranges}},
+    ).values()
+
+    assert vacancy.salary == salary
+
+
+FIELD_MATERIALS = Board(
+    adapter="freshteam", slug="fieldmaterials", company="Field Materials"
+)
+FIELD_MATERIALS_JOBS = "https://fieldmaterials.freshteam.com/hire/widgets/jobs.json"
+
+
+def test_freshteam_board(scout: Scout) -> None:
+    vacancies = collect(
+        scout,
+        FIELD_MATERIALS,
+        FIELD_MATERIALS_JOBS,
+        recorded("freshteam_fieldmaterials.json"),
+    )
+
+    assert len(vacancies) == 3
+    engineer = vacancies["freshteam:fieldmaterials:bjoJMa9Cqgfh"]
+    assert engineer.url == "https://fieldmaterials.com/careers?jobId=bjoJMa9Cqgfh"
+    assert engineer.title == "Solutions Engineer (Remote)"
+    # It names no places to work from, so its branch stands in.
+    assert engineer.location == "San Francisco, United States of America"
+    assert (engineer.is_remote, engineer.workplace_type) == (True, "remote")
+    assert engineer.published_at == datetime(2026, 6, 4, 18, 3, 45, tzinfo=UTC)
+    assert engineer.text.startswith(
+        "About Field Materials AI\nField Materials develops"
+    )
+    assert "<" not in engineer.text
+    assert engineer.salary is None
+    lead = vacancies["freshteam:fieldmaterials:2IT4uRepRWT1"]
+    assert lead.location == "Cluj-Napoca, Romania | Bucharest, Romania"
+
+
+def test_a_freshteam_vacancy_in_an_office_is_placed_by_its_branch(scout: Scout) -> None:
+    board = recorded("freshteam_fieldmaterials.json")
+    for job in board["jobs"]:
+        job["remote"] = False
+
+    vacancies = collect(scout, FIELD_MATERIALS, FIELD_MATERIALS_JOBS, board)
+
+    lead = vacancies["freshteam:fieldmaterials:2IT4uRepRWT1"]
+    assert lead.location == "San Francisco, United States of America"
+    # The widget does not tell hybrid from onsite.
+    assert (lead.is_remote, lead.workplace_type) == (False, None)
+
+
+def test_hidden_and_deleted_freshteam_jobs_are_not_vacancies(scout: Scout) -> None:
+    board = recorded("freshteam_fieldmaterials.json")
+    shown, hidden, deleted = board["jobs"]
+    shown["show_position_in_portal"] = True
+    hidden["show_position_in_portal"] = False
+    deleted["deleted"] = True
+
+    vacancies = collect(scout, FIELD_MATERIALS, FIELD_MATERIALS_JOBS, board)
+
+    assert list(vacancies) == [f"freshteam:fieldmaterials:{shown['unique_id']}"]
+
+
+READYMAG = Board(adapter="bamboohr", slug="readymag", company="Readymag")
+READYMAG_LIST = "https://readymag.bamboohr.com/careers/list"
+READYMAG_QA = "https://readymag.bamboohr.com/careers/82/detail"
+
+
+def test_bamboohr_board(scout: Scout) -> None:
+    vacancies = collect(
+        scout,
+        READYMAG,
+        READYMAG_LIST,
+        recorded("bamboohr_readymag.json"),
+        {READYMAG_QA: recorded("bamboohr_readymag_82.json")},
+    )
+
+    assert list(vacancies) == ["bamboohr:readymag:82"]
+    [qa] = vacancies.values()
+    assert qa.url == "https://readymag.bamboohr.com/careers/82"
+    assert qa.title == "QA Engineer"
+    assert qa.location is None
+    assert (qa.is_remote, qa.workplace_type) == (True, "remote")
+    assert qa.published_at == datetime(2026, 8, 31, tzinfo=UTC)
+    assert qa.text.startswith("QA engineer\nWe")
+    assert "<" not in qa.text
+    assert qa.salary is None
+
+
+def test_a_bamboohr_vacancy_marked_remote_is_remote_whatever_its_location_type(
+    scout: Scout,
+) -> None:
+    board = recorded("bamboohr_readymag.json")
+    board["result"][0] |= {"isRemote": True, "locationType": "0"}
+    pages = {READYMAG_QA: recorded("bamboohr_readymag_82.json")}
+
+    [vacancy] = collect(scout, READYMAG, READYMAG_LIST, board, pages).values()
+
+    assert vacancy.is_remote is True
+
+
+@pytest.mark.parametrize(
+    ("location_type", "is_remote", "workplace_type"),
+    [("0", False, "onsite"), ("2", None, None)],
+)
+def test_bamboohr_places_and_stated_pay(
+    scout: Scout, location_type: str, is_remote: bool | None, workplace_type: str | None
+) -> None:
+    board = recorded("bamboohr_readymag.json")
+    board["result"][0] |= {
+        "locationType": location_type,
+        "atsLocation": {"country": "Germany", "state": "Berlin", "city": "Berlin"},
+    }
+    detail = recorded("bamboohr_readymag_82.json")
+    detail["result"]["jobOpening"]["compensation"] = "55-70k"
+
+    [vacancy] = collect(
+        scout, READYMAG, READYMAG_LIST, board, {READYMAG_QA: detail}
+    ).values()
+
+    assert vacancy.location == "Berlin, Germany"
+    assert (vacancy.is_remote, vacancy.workplace_type) == (is_remote, workplace_type)
+    # Free text, without a currency or a period: the model reads it.
+    assert vacancy.salary is None
+    assert vacancy.text.endswith("\n\nCompensation: 55-70k")
+
+
+SDG = Board(
+    adapter="breezy",
+    slug="social-discovery-ventures",
+    company="Social Discovery Group",
+)
+SDG_SITE = "https://social-discovery-ventures.breezy.hr"
+SDG_KEY = "breezy:social-discovery-ventures"
+FRONTEND_PAGE = f"{SDG_SITE}/p/bbc1969297a801-senior-frontend-developer"
+
+
+def sdg_pages(jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        job["url"]: recorded(f"breezy_social-discovery-ventures_{job['id'][:8]}.html")
+        for job in jobs
+    }
+
+
+def sdg_frontend() -> dict[str, Any]:
+    jobs = recorded("breezy_social-discovery-ventures.json")
+    return next(job for job in jobs if job["url"] == FRONTEND_PAGE)
+
+
+def job_posting_page(**fields: Any) -> str:
+    posting = {"@type": "JobPosting", "description": "<p>Build things.</p>"} | fields
+    return f'<script type="application/ld+json">{json.dumps(posting)}</script>'
+
+
+def test_breezy_board(scout: Scout) -> None:
+    jobs = recorded("breezy_social-discovery-ventures.json")
+
+    vacancies = collect(scout, SDG, f"{SDG_SITE}/json", jobs, sdg_pages(jobs))
+
+    assert len(vacancies) == 3
+    frontend = vacancies[f"{SDG_KEY}:bbc1969297a801"]
+    assert frontend.url == FRONTEND_PAGE
+    assert frontend.title == "Senior Frontend Developer"
+    assert (
+        frontend.location
+        == "Worldwide; Serbia; Spain; Georgia (Fully remote, no location restrictions)"
+    )
+    assert (frontend.is_remote, frontend.workplace_type) == (True, "remote")
+    assert frontend.published_at == datetime(
+        2026, 11, 10, 14, 0, 19, 857000, tzinfo=UTC
+    )
+    assert frontend.text.startswith("Social Discovery Group (SDG) is a group of")
+    assert "<" not in frontend.text
+    assert frontend.salary is None
+    onsite = vacancies[f"{SDG_KEY}:6f8c9a133e0e01"]
+    assert (onsite.location, onsite.is_remote, onsite.workplace_type) == (
+        "Serbia; Spain",
+        False,
+        "onsite",
+    )
+    # Breezy marks hybrid vacancies remote too.
+    hybrid = vacancies[f"{SDG_KEY}:183cf3db914901"]
+    assert (hybrid.location, hybrid.is_remote, hybrid.workplace_type) == (
+        "San-Francisco, CA",
+        False,
+        "hybrid",
+    )
+
+
+def test_a_breezy_page_without_a_job_posting_gives_its_description_block(
+    scout: Scout,
+) -> None:
+    jobs = [
+        job
+        for job in recorded("breezy_social-discovery-ventures.json")
+        if job["id"] == "183cf3db914901"
+    ]
+    [page] = sdg_pages(jobs).values()
+    assert "JobPosting" not in page
+
+    [vacancy] = collect(scout, SDG, f"{SDG_SITE}/json", jobs, sdg_pages(jobs)).values()
+
+    assert vacancy.text.startswith("Social Discovery Group (SDG) is on the mission to")
+    assert vacancy.text.endswith("Sounds good? Join us now!")
+    assert "<" not in vacancy.text
+
+
+@pytest.mark.parametrize(
+    ("others", "is_remote", "workplace_type"),
+    [
+        ([("hybrid", True)], True, "remote, hybrid"),
+        ([(None, False)], True, "remote, onsite"),
+        # A kind of remote work the adapter does not know: there is no telling what else is offered.
+        ([("remote-someday", True)], True, None),
+    ],
+)
+def test_breezy_places_of_different_kinds(
+    scout: Scout,
+    others: list[tuple[str | None, bool]],
+    is_remote: bool | None,
+    workplace_type: str | None,
+) -> None:
+    job = sdg_frontend()
+    job["locations"] = job["locations"][:1] + [
+        {
+            "name": "Berlin, DE",
+            "is_remote": marked,
+            "remote_details": {"value": value, "label": "Other"} if value else None,
+        }
+        for value, marked in others
+    ]
+
+    [vacancy] = collect(
+        scout, SDG, f"{SDG_SITE}/json", [job], sdg_pages([job])
+    ).values()
+
+    assert (
+        vacancy.location
+        == "Worldwide; Berlin, DE (Fully remote, no location restrictions)"
+    )
+    assert (vacancy.is_remote, vacancy.workplace_type) == (is_remote, workplace_type)
+
+
+@pytest.mark.parametrize(
+    ("unit", "salary"),
+    [
+        ("YEAR", Salary(min=40000, max=50000, currency="USD", period="year")),
+        ("HOUR", None),
+    ],
+)
+def test_breezy_salaries(scout: Scout, unit: str, salary: Salary | None) -> None:
+    job = sdg_frontend() | {"salary": "$40,000 / year"}
+    page = job_posting_page(
+        baseSalary={
+            "@type": "MonetaryAmount",
+            "currency": "USD",
+            "value": {
+                "@type": "QuantitativeValue",
+                "unitText": unit,
+                "minValue": 40000,
+                "maxValue": 50000,
+            },
+        }
+    )
+
+    [vacancy] = collect(
+        scout, SDG, f"{SDG_SITE}/json", [job], {FRONTEND_PAGE: page}
+    ).values()
+
+    assert vacancy.salary == salary
+    assert vacancy.text == "Build things.\n\nSalary: $40,000 / year"
+
+
+BIKKY = Board(adapter="gem", slug="bikky", company="Bikky")
+BIKKY_POSTS = "https://api.gem.com/job_board/v0/bikky/job_posts/"
+MANAGER = "am9icG9zdDrig2-gSSfERF_im4MwYESW"
+
+
+def test_gem_board(scout: Scout) -> None:
+    vacancies = collect(scout, BIKKY, BIKKY_POSTS, recorded("gem_bikky.json"))
+
+    assert len(vacancies) == 2
+    manager = vacancies[f"gem:bikky:{MANAGER}"]
+    assert manager.url == f"https://jobs.gem.com/bikky/{MANAGER}"
+    assert manager.title == "Engineering Manager"
+    assert manager.location == "New York, United States"
+    assert (manager.is_remote, manager.workplace_type) == (False, "hybrid")
+    assert manager.published_at == datetime(2026, 10, 8, 16, 45, 12, 280000, tzinfo=UTC)
+    assert manager.text.startswith("About Bikky\nRestaurants are the heart of our")
+    assert "<" not in manager.text
+    assert manager.salary is None
+    designer = vacancies["gem:bikky:am9icG9zdDrP5IqcZu0IhY1Emnex5eON"]
+    assert (designer.is_remote, designer.workplace_type) == (False, "onsite")
+
+
+def test_a_gem_vacancy_is_placed_by_its_location_and_every_office(scout: Scout) -> None:
+    post = recorded("gem_bikky.json")[0] | {
+        "location_type": "remote",
+        "location": {"name": "United States"},
+        "offices": [
+            {"location": {"name": "United States"}},
+            {"location": {"name": "Toronto, Canada"}},
+        ],
+    }
+
+    [vacancy] = collect(scout, BIKKY, BIKKY_POSTS, [post]).values()
+
+    assert vacancy.location == "United States; Toronto, Canada"
+    assert (vacancy.is_remote, vacancy.workplace_type) == (True, "remote")
+
+
+def without_text(board: Board) -> dict[str, Any]:
+    """The board's answers with one vacancy that has no description."""
+    if board is SCENTBIRD:
+        return {
+            SCENTBIRD_JOBS: recorded("rippling_scentbird.json")[:1],
+            f"{SCENTBIRD_JOBS}/{CLERK}": {"description": {"role": "<p> </p>"}},
+        }
+    if board is READYMAG:
+        detail = recorded("bamboohr_readymag_82.json")
+        detail["result"]["jobOpening"]["description"] = "<p></p>"
+        return {
+            READYMAG_LIST: recorded("bamboohr_readymag.json"),
+            READYMAG_QA: detail,
+        }
+    if board is SDG:
+        return {
+            f"{SDG_SITE}/json": [sdg_frontend()],
+            FRONTEND_PAGE: "<html><title>Senior Frontend Developer</title></html>",
+        }
+    return {BIKKY_POSTS: [recorded("gem_bikky.json")[0] | {"content": None}]}
+
+
+@pytest.mark.parametrize("board", [SCENTBIRD, READYMAG, SDG, BIKKY])
+def test_a_vacancy_without_a_description_fails_its_board(
+    scout: Scout, board: Board
+) -> None:
+    (scout.folder / "sources.toml").write_text(board_table(board), encoding="utf-8")
+    scout.boards.answers = without_text(board)
+
+    [failure] = scout.run().failures
+
+    assert failure.startswith(f"{board.name}: unexpected answer: ValueError: ")
+    assert failure.endswith("without a description")
+    assert scout.vacancies() == {}
+
+
+def test_a_vacancy_that_does_not_load_fails_its_board(scout: Scout) -> None:
+    (scout.folder / "sources.toml").write_text(board_table(SCENTBIRD), encoding="utf-8")
+    scout.boards.answers = {
+        SCENTBIRD_JOBS: recorded("rippling_scentbird.json")
+    } | scentbird_pages()
+    scout.boards.answers[f"{SCENTBIRD_JOBS}/{PAYMENTS}"] = 500
+
+    assert scout.run().failures == ["rippling:scentbird: HTTP 500"]
+
+    assert scout.vacancies() == {}

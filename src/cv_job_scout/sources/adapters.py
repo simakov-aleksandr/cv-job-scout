@@ -7,14 +7,20 @@ import httpx
 from cv_job_scout.models import Vacancy
 from cv_job_scout.sources import (
     ashby,
+    bamboohr,
+    breezy,
+    freshteam,
+    gem,
     greenhouse,
     lever,
     personio,
     recruitee,
+    rippling,
     teamtailor,
     workable,
 )
 from cv_job_scout.sources.config import Board, BoardAdapter
+from cv_job_scout.sources.deadline import with_deadline
 
 BOARD_ADAPTERS: dict[BoardAdapter, Callable[[httpx.Client, Board], list[Vacancy]]] = {
     "ashby": ashby.fetch,
@@ -24,6 +30,11 @@ BOARD_ADAPTERS: dict[BoardAdapter, Callable[[httpx.Client, Board], list[Vacancy]
     "recruitee": recruitee.fetch,
     "teamtailor": teamtailor.fetch,
     "personio": personio.fetch,
+    "rippling": rippling.fetch,
+    "freshteam": freshteam.fetch,
+    "bamboohr": bamboohr.fetch,
+    "breezy": breezy.fetch,
+    "gem": gem.fetch,
 }
 # Boards that can be asked for one vacancy by its id, the last part of the vacancy's key.
 VACANCY_READERS: dict[BoardAdapter, Callable[[httpx.Client, Board, str], Vacancy]] = {
@@ -37,10 +48,13 @@ class SourceError(Exception):
     """The source could not be read. The message is a short reason."""
 
 
-def fetch(http: httpx.Client, board: Board) -> list[Vacancy]:
-    """The board's current vacancies. Raises SourceError, whatever went wrong."""
+def fetch(http: httpx.Client, board: Board, timeout: float) -> list[Vacancy]:
+    """The board's current vacancies. Raises SourceError, whatever went wrong.
+
+    A board that is not read in `timeout` seconds, with all the requests it takes, has timed out.
+    """
     try:
-        return BOARD_ADAPTERS[board.adapter](http, board)
+        return BOARD_ADAPTERS[board.adapter](with_deadline(http, timeout), board)
     except (
         Exception
     ) as error:  # a broken board, whatever the cause, must not stop the run

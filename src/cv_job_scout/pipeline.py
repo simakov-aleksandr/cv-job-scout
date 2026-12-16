@@ -74,7 +74,10 @@ def collect(
         workspace.sources.board, store.polled_since(start_of_local_day(now))
     )
     with ThreadPoolExecutor(CONCURRENT_POLLS) as pool:
-        polls = [pool.submit(adapters.fetch, http, board) for board in boards]
+        polls = [
+            pool.submit(adapters.fetch, http, board, workspace.settings.board_timeout)
+            for board in boards
+        ]
         for board, poll in zip(boards, polls, strict=True):
             try:
                 listed = poll.result()
