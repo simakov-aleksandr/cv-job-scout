@@ -17,6 +17,7 @@ from cv_job_scout.models import (
     TriageResult,
     Vacancy,
 )
+from cv_job_scout.usage import ModelUsage
 from cv_job_scout.validation import problems
 from cv_job_scout.workspace import Workspace
 
@@ -40,17 +41,23 @@ class Answer[Result: BaseModel](BaseModel, extra="forbid"):
 
 class Evaluation:
     """The model calls of one run. `run_dir` keeps the prompts, and the input and output of every call.
+    `spent` gets the tokens of every call that told them, whether or not its answer was valid.
 
     Every stage raises EvaluationError when the batch got no valid answer. An answer is taken whole or not at all.
     `name` is the call's own: its files are named after it. Calls may run in several threads at once.
     """
 
     def __init__(
-        self, workspace: Workspace, evaluator: Evaluator, run_dir: Path
+        self,
+        workspace: Workspace,
+        evaluator: Evaluator,
+        run_dir: Path,
+        spent: list[ModelUsage],
     ) -> None:
         self._workspace = workspace
         self._evaluator = evaluator
         self._run_dir = run_dir
+        self._spent = spent
         self._reasons = [
             reason.id for reason in workspace.profile.all_rejection_reasons
         ]
@@ -132,10 +139,15 @@ class Evaluation:
         self._keep(f"{name}-input.json", batch)
         timeout = self._workspace.settings.model_timeout
         call = ModelCall(stage, model, self._prompt_file(stage), schema, batch, timeout)
-        answer = self._evaluator.evaluate(call)
-        self._keep(f"{name}-output.json", to_json(answer))
         try:
-            results = answer_type.model_validate(answer).results
+            answer = self._evaluator.evaluate(call)
+        except EvaluationError as error:
+            self._spent.extend(error.usage)
+            raise
+        self._spent.extend(answer.usage)
+        self._keep(f"{name}-output.json", to_json(answer.output))
+        try:
+            results = answer_type.model_validate(answer.output).results
         except ValidationError as error:
             raise EvaluationError("; ".join(problems(error))) from error
         check_keys([r.key for r in results], [item["key"] for item in items])

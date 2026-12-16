@@ -15,6 +15,8 @@ components:
   hard_conditions: { in: src/cv_job_scout/hard_conditions.py }
   duplicates: { in: src/cv_job_scout/duplicates.py }
   digest: { in: src/cv_job_scout/digest.py }
+  # compares the runs and shows them
+  metrics: { in: src/cv_job_scout/metrics.py }
   telegram: { in: src/cv_job_scout/telegram.py }
   env: { in: src/cv_job_scout/env.py }
   store: { in: src/cv_job_scout/store.py }
@@ -50,13 +52,15 @@ components:
   settings: { in: src/cv_job_scout/settings.py }
   profile: { in: src/cv_job_scout/profile.py }
   models: { in: src/cv_job_scout/models.py }
+  # tokens the models spend
+  usage: { in: src/cv_job_scout/usage.py }
   validation: { in: src/cv_job_scout/validation.py }
 
 rules:
   cli:
-    may_depend_on: [pipeline, rescore, lock, evaluator, telegram, adding, workspace]
+    may_depend_on: [pipeline, rescore, lock, evaluator, metrics, store, telegram, adding, workspace]
   pipeline:
-    may_depend_on: [lock, batches, evaluation, evaluator, posts, hard_conditions, duplicates, digest, telegram, store, adapters, original_vacancy, source_config, workspace, models]
+    may_depend_on: [lock, batches, evaluation, evaluator, posts, hard_conditions, duplicates, digest, metrics, telegram, store, adapters, original_vacancy, source_config, workspace, models]
     because: Python drives the run (ADR 0003), and only the pipeline knows the order of its steps.
   rescore:
     may_depend_on: [lock, hard_conditions, store, workspace, models]
@@ -67,10 +71,10 @@ rules:
   posts:
     may_depend_on: [adapters, original_vacancy, vacancy_links, models]
   evaluation:
-    may_depend_on: [evaluator, workspace, models, validation]
+    may_depend_on: [evaluator, workspace, models, usage, validation]
   evaluator:
-    may_depend_on: []
-    because: The port carries prompts and JSON and knows nothing about vacancies, so a fake can stand in for claude.
+    may_depend_on: [usage]
+    because: The port carries prompts, JSON and token usage and knows nothing about vacancies, so a fake can stand in for claude.
   hard_conditions:
     may_depend_on: [profile, models]
   duplicates:
@@ -78,6 +82,8 @@ rules:
   digest:
     may_depend_on: [telegram, settings, models]
     because: The digest is written as Telegram's HTML and split by Telegram's message limit.
+  metrics:
+    may_depend_on: [settings, models]
   telegram:
     may_depend_on: [env]
   env:
@@ -145,6 +151,8 @@ rules:
   profile:
     may_depend_on: [models, validation]
   models:
+    may_depend_on: [usage]
+  usage:
     may_depend_on: []
   validation:
     may_depend_on: []
