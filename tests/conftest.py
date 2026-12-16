@@ -154,10 +154,12 @@ class FakeBoards:
 class FakeEvaluator:
     """Answers as the models would: every vacancy passes triage and scores 50 unless told otherwise.
 
+    `decisions` are what triage says about a vacancy's possible duplicates, "different" unless told otherwise.
     `failing` stages raise as a broken `claude` does. `distort` changes an answer before it is returned.
     """
 
     rejected: dict[str, str] = field(default_factory=dict)
+    decisions: dict[str, str] = field(default_factory=dict)
     scores: dict[str, int] = field(default_factory=dict)
     failing: set[Stage] = field(default_factory=set)
     distort: Callable[[ModelCall, dict[str, Any]], object] = lambda _call, answer: (
@@ -171,19 +173,28 @@ class FakeEvaluator:
             raise EvaluationError("claude is down")
         result = self.triage if call.stage == "triage" else self.score
         return self.distort(
-            call, {"results": [result(key) for key in batch_keys(call)]}
+            call, {"results": [result(vacancy) for vacancy in batch_vacancies(call)]}
         )
 
-    def triage(self, key: str) -> dict[str, object]:
+    def triage(self, vacancy: dict[str, Any]) -> dict[str, object]:
+        key = vacancy["key"]
         reason = self.rejected.get(key)
         return {
             "key": key,
             "relevant": reason is None,
             "reason": reason,
             "summary": f"Summary of {key}",
+            "duplicates": [
+                {
+                    "key": possible["key"],
+                    "decision": self.decisions.get(key, "different"),
+                }
+                for possible in vacancy["possible_duplicates"]
+            ],
         }
 
-    def score(self, key: str) -> dict[str, object]:
+    def score(self, vacancy: dict[str, Any]) -> dict[str, object]:
+        key = vacancy["key"]
         return {
             "key": key,
             "rubric": rubric(self.scores.get(key, 50)),
@@ -195,11 +206,24 @@ class FakeEvaluator:
 
     def keys(self, stage: Stage) -> list[list[str]]:
         """The vacancies of each call of the stage so far."""
-        return [batch_keys(call) for call in self.calls if call.stage == stage]
+        return [
+            [vacancy["key"] for vacancy in batch_vacancies(call)]
+            for call in self.calls
+            if call.stage == stage
+        ]
+
+    def offered(self) -> dict[str, list[dict[str, Any]]]:
+        """The possible duplicates triage got with each vacancy, in the latest call that had it."""
+        return {
+            vacancy["key"]: vacancy["possible_duplicates"]
+            for call in self.calls
+            if call.stage == "triage"
+            for vacancy in batch_vacancies(call)
+        }
 
 
-def batch_keys(call: ModelCall) -> list[str]:
-    return [vacancy["key"] for vacancy in json.loads(call.batch)["vacancies"]]
+def batch_vacancies(call: ModelCall) -> list[dict[str, Any]]:
+    return json.loads(call.batch)["vacancies"]
 
 
 def rubric(score: int) -> dict[str, int]:

@@ -2,14 +2,14 @@
 
 import json
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
 from cv_job_scout.evaluator import EvaluationError, Evaluator, ModelCall, Stage
-from cv_job_scout.models import ScoreResult, TriageResult, Vacancy
+from cv_job_scout.models import PossibleDuplicate, ScoreResult, TriageResult, Vacancy
 from cv_job_scout.validation import problems
 from cv_job_scout.workspace import Workspace
 
@@ -55,20 +55,37 @@ class Evaluation:
                 system_prompt(workspace, stage), encoding="utf-8"
             )
 
-    def triage(self, vacancies: Sequence[Vacancy]) -> list[TriageResult]:
+    def triage(
+        self,
+        vacancies: Sequence[Vacancy],
+        possible_duplicates: Mapping[str, Sequence[PossibleDuplicate]],
+    ) -> list[TriageResult]:
+        """`possible_duplicates` are by the key of the vacancy they are offered for."""
+        shown = [
+            shown_fields(vacancy)
+            | {
+                "possible_duplicates": [
+                    possible.model_dump(mode="json")
+                    for possible in possible_duplicates[vacancy.key]
+                ]
+            }
+            for vacancy in vacancies
+        ]
         answer = Answer[TriageResult]
         schema = answer_schema(answer, "reason", [*self._reasons, None])
         model = self._workspace.settings.models.triage
-        results = self._call("triage", model, schema, answer, vacancies)
+        results = self._call("triage", model, schema, answer, shown)
         reasons = [result.reason for result in results if result.reason is not None]
         check_declared("reason", reasons, self._reasons)
+        check_offered(results, possible_duplicates)
         return results
 
     def score(self, vacancies: Sequence[Vacancy]) -> list[ScoreResult]:
+        shown = [shown_fields(vacancy) for vacancy in vacancies]
         answer = Answer[ScoreResult]
         schema = answer_schema(answer, "resume", self._resumes)
         model = self._workspace.settings.models.score
-        results = self._call("score", model, schema, answer, vacancies)
+        results = self._call("score", model, schema, answer, shown)
         check_declared("resume", [result.resume for result in results], self._resumes)
         return results
 
@@ -81,12 +98,11 @@ class Evaluation:
         model: str,
         schema: dict[str, Any],
         answer_type: type[Answer[Result]],
-        vacancies: Sequence[Vacancy],
+        vacancies: Sequence[dict[str, Any]],
     ) -> list[Result]:
         self._calls[stage] += 1
         name = f"{stage}-{self._calls[stage]:02}"
-        shown = [v.model_dump(mode="json", include=VACANCY_FIELDS) for v in vacancies]
-        batch = to_json({"vacancies": shown})
+        batch = to_json({"vacancies": vacancies})
         self._keep(f"{name}-input.json", batch)
         call = ModelCall(stage, model, self._prompt_file(stage), schema, batch)
         answer = self._evaluator.evaluate(call)
@@ -95,13 +111,17 @@ class Evaluation:
             results = answer_type.model_validate(answer).results
         except ValidationError as error:
             raise EvaluationError("; ".join(problems(error))) from error
-        check_keys([r.key for r in results], [v.key for v in vacancies])
+        check_keys([r.key for r in results], [v["key"] for v in vacancies])
         return results
 
     def _keep(self, name: str, text: str) -> None:
         # A model may answer with half of an emoji, which is no valid UTF-8 and is still worth keeping.
         path = self._run_dir / name
         path.write_text(text, encoding="utf-8", errors="backslashreplace")
+
+
+def shown_fields(vacancy: Vacancy) -> dict[str, Any]:
+    return vacancy.model_dump(mode="json", include=VACANCY_FIELDS)
 
 
 def system_prompt(workspace: Workspace, stage: Stage) -> str:
@@ -155,6 +175,21 @@ def answer_schema(
 def check_declared(field: str, named: list[str], declared: list[str]) -> None:
     if undeclared := sorted(set(named) - set(declared)):
         raise EvaluationError(f"undeclared {field}: {', '.join(map(repr, undeclared))}")
+
+
+def check_offered(
+    results: Sequence[TriageResult],
+    possible_duplicates: Mapping[str, Sequence[PossibleDuplicate]],
+) -> None:
+    """Triage decides only on the possible duplicates it got with the vacancy."""
+    wrong = [
+        f"not a possible duplicate of {result.key}: {check.key}"
+        for result in results
+        for check in result.duplicates
+        if check.key not in {p.key for p in possible_duplicates[result.key]}
+    ]
+    if wrong:
+        raise EvaluationError("; ".join(wrong))
 
 
 def check_keys(answered: list[str], batch: list[str]) -> None:

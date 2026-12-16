@@ -8,6 +8,7 @@ components:
   evaluation: { in: src/cv_job_scout/evaluation.py }
   evaluator: { in: src/cv_job_scout/evaluator.py }
   hard_conditions: { in: src/cv_job_scout/hard_conditions.py }
+  duplicates: { in: src/cv_job_scout/duplicates.py }
   digest: { in: src/cv_job_scout/digest.py }
   telegram: { in: src/cv_job_scout/telegram.py }
   env: { in: src/cv_job_scout/env.py }
@@ -46,7 +47,7 @@ rules:
   cli:
     may_depend_on: [pipeline, evaluator, telegram, adding, workspace]
   pipeline:
-    may_depend_on: [evaluation, evaluator, hard_conditions, digest, telegram, store, adapters, source_config, workspace, models]
+    may_depend_on: [evaluation, evaluator, hard_conditions, duplicates, digest, telegram, store, adapters, source_config, workspace, models]
     because: Python drives the run (ADR 0003), and only the pipeline knows the order of its steps.
   evaluation:
     may_depend_on: [evaluator, workspace, models, validation]
@@ -55,6 +56,8 @@ rules:
     because: The port carries prompts and JSON and knows nothing about vacancies, so a fake can stand in for claude.
   hard_conditions:
     may_depend_on: [profile, models]
+  duplicates:
+    may_depend_on: [models]
   digest:
     may_depend_on: [telegram, settings, models]
     because: The digest is written as Telegram's HTML and split by Telegram's message limit.
