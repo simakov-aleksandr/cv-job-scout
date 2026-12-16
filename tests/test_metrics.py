@@ -16,7 +16,7 @@ from tests.conftest import (
     LINEAR_BOARD,
     NA_FULLSTACK,
     Scout,
-    input_tokens,
+    model_usage,
 )
 from tests.test_resilience import (
     batch_keys,
@@ -72,7 +72,7 @@ def test_a_run_stores_its_funnel_and_the_reasons_of_every_drop(
         passed=3,
         scored=3,
         notified=1,
-        usage=[input_tokens("haiku", 0), input_tokens("sonnet", 0)],
+        usage=[model_usage("haiku", 0), model_usage("sonnet", 0)],
     )
 
 
@@ -107,7 +107,7 @@ def test_a_run_sums_the_tokens_of_every_call_by_model(scout: Scout) -> None:
         if call.stage == "triage" and is_first and batch_keys(call) == [EU_FULLSTACK]:
             return {"results": "none"}
         if call.stage == "score" and is_first and batch_keys(call) == [EU_PRODUCT]:
-            raise EvaluationError("overloaded", (input_tokens("sonnet", 7),))
+            raise EvaluationError("overloaded", (model_usage("sonnet", 7),))
         return answer
 
     scout.evaluator.distort = once_invalid_once_failed
@@ -116,8 +116,8 @@ def test_a_run_sums_the_tokens_of_every_call_by_model(scout: Scout) -> None:
 
     # Three batches per stage. The invalid answer and the failed call were paid for too.
     assert metrics(scout).usage == [
-        input_tokens("haiku", 400),
-        input_tokens("sonnet", 307),
+        model_usage("haiku", 400),
+        model_usage("sonnet", 307),
     ]
 
 
@@ -133,7 +133,7 @@ def test_a_run_that_fails_stores_what_it_got_to(scout: Scout) -> None:
     stored = metrics(scout)
     assert (stored.collected, stored.passed, stored.scored) == (3, 3, 3)
     assert stored.notified == 0
-    assert [usage.total for usage in stored.usage] == [100, 100]
+    assert [usage.total for usage in stored.usage] == [1000, 1000]
 
 
 def run_with(
@@ -190,6 +190,18 @@ def test_a_sharp_change_of_the_pass_rate_is_an_alert(
     assert service_block(scout) == ([alert] if alert else [])
 
 
+def test_a_pass_rate_change_of_exactly_the_threshold_is_an_alert(
+    scout: Scout, ashby_job: dict[str, Any]
+) -> None:
+    # 0.35 - 0.1 is a little less than 0.25 in floats.
+    run_with(scout, ashby_job, 2, 18)
+    run_with(scout, ashby_job, 7, 13)
+
+    assert service_block(scout) == [
+        "- Alert: 35% of vacancies passed triage, 10% on average in the last run that counts"
+    ]
+
+
 def test_the_first_run_that_counts_has_no_pass_rate_to_compare_with(
     scout: Scout, ashby_job: dict[str, Any]
 ) -> None:
@@ -215,10 +227,10 @@ def test_empty_digests_in_a_row_are_an_alert(
     ("tokens", "alert"),
     [
         (
-            1500,
+            150,
             "- Alert: the run spent 3,000 tokens, 2.0 times the average of the last 2 runs that spent any",
         ),
-        (1499, None),
+        (149, None),
     ],
 )
 def test_a_token_jump_is_an_alert_in_the_digest_of_the_same_run(
@@ -226,7 +238,7 @@ def test_a_token_jump_is_an_alert_in_the_digest_of_the_same_run(
 ) -> None:
     configure(scout, "[alerts]", "window = 2", "token_jump = 2.0")
     # A call to triage and one to score in each run.
-    for earlier in (9000, 500, 1000):
+    for earlier in (900, 50, 100):
         scout.evaluator.tokens = earlier
         run_with(scout, ashby_job, 1, 0)
     # Nothing new, so no call: such a run says nothing about the usual spend.
@@ -270,7 +282,7 @@ def test_stats_shows_each_run_s_funnel_reasons_and_tokens(
         key("away"): "requires_relocation",
     }
     scout.evaluator.scores = {key("best"): 90}
-    scout.evaluator.tokens = 12345
+    scout.evaluator.tokens = 1234
     scout.run()
     first = scout.clock.current.astimezone()
     scout.clock.current += timedelta(hours=9)
@@ -281,15 +293,15 @@ def test_stats_shows_each_run_s_funnel_reasons_and_tokens(
 
     assert capsys.readouterr().out == (
         f"Run 1, {first:%Y-%m-%d %H:%M}, done\n"
-        "  Collected 5, filtered 1, triaged 4, duplicates 0, passed 1, scored 1, notified 1\n"
-        "  Filtered by: max_age_days 1\n"
-        "  Rejected for: requires_relocation 2, other 1\n"
-        "  Tokens: 24,690\n"
-        "    haiku: 12,345 (input 12,345, output 0, cache read 0, cache write 0)\n"
-        "    sonnet: 12,345 (input 12,345, output 0, cache read 0, cache write 0)\n"
+        "  Collected 5, dropped by hard conditions 1, triaged 4, duplicates 0, passed 1, scored 1, notified 1\n"
+        "  Hard conditions: max_age_days 1\n"
+        "  Rejection reasons: requires_relocation 2, other 1\n"
+        "  Tokens: 24,680\n"
+        "    haiku: 12,340 (input 1,234, output 2,468, cache read 3,702, cache write 4,936)\n"
+        "    sonnet: 12,340 (input 1,234, output 2,468, cache read 3,702, cache write 4,936)\n"
         "\n"
         f"Run 2, {second:%Y-%m-%d %H:%M}, done\n"
-        "  Collected 0, filtered 0, triaged 0, duplicates 0, passed 0, scored 0, notified 0\n"
+        "  Collected 0, dropped by hard conditions 0, triaged 0, duplicates 0, passed 0, scored 0, notified 0\n"
         "  Tokens: 0\n"
     )
 

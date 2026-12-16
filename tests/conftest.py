@@ -160,7 +160,7 @@ class FakeEvaluator:
     `posts` are the vacancies found in a post, by the post's key, none unless told otherwise.
     `decisions` are what triage says about a vacancy's possible duplicates, "different" unless told otherwise.
     `failing` stages raise as a broken `claude` does. `distort` changes an answer before it is returned.
-    `tokens` is what every call that gives an answer spends.
+    `tokens` is how many input tokens every call that gives an answer spends, see `model_usage`.
     """
 
     posts: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
@@ -184,7 +184,7 @@ class FakeEvaluator:
         output = self.distort(
             call, {"results": [result(item) for item in batch_items(call)]}
         )
-        return ModelAnswer(output, (input_tokens(call.model, self.tokens),))
+        return ModelAnswer(output, (model_usage(call.model, self.tokens),))
 
     def parse(self, post: dict[str, Any]) -> dict[str, object]:
         unstated = dict.fromkeys(
@@ -243,13 +243,14 @@ class FakeEvaluator:
         }
 
 
-def input_tokens(model: str, tokens: int) -> ModelUsage:
+def model_usage(model: str, tokens: int) -> ModelUsage:
+    """Ten times `tokens` in all, with a different share of each kind."""
     return ModelUsage(
         model=model,
         input_tokens=tokens,
-        output_tokens=0,
-        cache_read_tokens=0,
-        cache_creation_tokens=0,
+        output_tokens=2 * tokens,
+        cache_read_tokens=3 * tokens,
+        cache_creation_tokens=4 * tokens,
     )
 
 

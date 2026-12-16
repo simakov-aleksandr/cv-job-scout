@@ -38,7 +38,8 @@ def pass_rate_alert(
     if not rates:
         return None
     rate, usual = current.passed / current.triaged, sum(rates) / len(rates)
-    if abs(rate - usual) < settings.pass_rate_change:
+    # Rounded: 0.35 - 0.1 is a little less than 0.25 in floats.
+    if round(abs(rate - usual), 9) < settings.pass_rate_change:
         return None
     return (
         f"{rate:.0%} of vacancies passed triage, {usual:.0%} on average"
@@ -98,14 +99,14 @@ def run_lines(run: Run) -> list[str]:
     if metrics is None:
         return [*lines, "  No metrics"]
     lines.append(
-        f"  Collected {metrics.collected}, filtered {metrics.filtered.total()}, triaged {metrics.triaged},"
-        f" duplicates {metrics.duplicates}, passed {metrics.passed}, scored {metrics.scored},"
+        f"  Collected {metrics.collected}, dropped by hard conditions {metrics.filtered.total()},"
+        f" triaged {metrics.triaged}, duplicates {metrics.duplicates}, passed {metrics.passed}, scored {metrics.scored},"
         f" notified {metrics.notified}"
     )
     if metrics.filtered:
-        lines.append(f"  Filtered by: {by_count(metrics.filtered)}")
+        lines.append(f"  Hard conditions: {by_count(metrics.filtered)}")
     if metrics.rejected:
-        lines.append(f"  Rejected for: {by_count(metrics.rejected)}")
+        lines.append(f"  Rejection reasons: {by_count(metrics.rejected)}")
     lines.append(f"  Tokens: {metrics.tokens:,}")
     lines += [
         f"    {usage.model}: {usage.total:,} (input {usage.input_tokens:,}, output {usage.output_tokens:,},"

@@ -71,7 +71,7 @@ rules:
     may_depend_on: [evaluator, workspace, models, usage, validation]
   evaluator:
     may_depend_on: [usage]
-    because: The port carries prompts and JSON and knows nothing about vacancies, so a fake can stand in for claude.
+    because: The port carries prompts, JSON and token usage and knows nothing about vacancies, so a fake can stand in for claude.
   hard_conditions:
     may_depend_on: [profile, models]
   duplicates:

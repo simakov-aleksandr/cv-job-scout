@@ -25,22 +25,22 @@ class ModelUsage(BaseModel):
             + self.cache_creation_tokens
         )
 
+    def __add__(self, other: ModelUsage) -> ModelUsage:
+        """Of the same model."""
+        return ModelUsage(
+            model=self.model,
+            input_tokens=self.input_tokens + other.input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            cache_read_tokens=self.cache_read_tokens + other.cache_read_tokens,
+            cache_creation_tokens=self.cache_creation_tokens
+            + other.cache_creation_tokens,
+        )
+
 
 def sum_by_model(usages: Iterable[ModelUsage]) -> list[ModelUsage]:
     """One entry per model, by its name."""
     sums: dict[str, ModelUsage] = {}
     for usage in usages:
         known = sums.get(usage.model)
-        sums[usage.model] = (
-            ModelUsage(
-                model=usage.model,
-                input_tokens=known.input_tokens + usage.input_tokens,
-                output_tokens=known.output_tokens + usage.output_tokens,
-                cache_read_tokens=known.cache_read_tokens + usage.cache_read_tokens,
-                cache_creation_tokens=known.cache_creation_tokens
-                + usage.cache_creation_tokens,
-            )
-            if known
-            else usage
-        )
+        sums[usage.model] = known + usage if known else usage
     return [sums[model] for model in sorted(sums)]
