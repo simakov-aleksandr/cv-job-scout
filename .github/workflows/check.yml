@@ -39,3 +39,34 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: npx --no -- commitlint --from "$BASE" --to "$HEAD"
+
+  # Only the linters, the types and the tests: the rest of `mise run check` does not depend on the system.
+  platforms:
+    strategy:
+      fail-fast: false # a failure on one system must not hide the results of the others
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Python and uv
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python uv
+
+      - name: Lint
+        run: uv run --locked ruff check
+
+      - name: Check the formatting
+        run: uv run --locked ruff format --check
+
+      - name: Check the types
+        run: uv run --locked ty check
+
+      - name: Run the tests
+        run: uv run --locked pytest
