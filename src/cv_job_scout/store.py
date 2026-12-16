@@ -284,6 +284,22 @@ class Store:
         ).fetchall()
         return {row["key"] for row in rows}
 
+    def found_since(self, status: VacancyStatus, since: datetime) -> list[Vacancy]:
+        """The vacancies with the status that were first found since then."""
+        return self._vacancies(
+            "status = ? AND datetime(first_seen_at) >= datetime(?)",
+            status,
+            since.isoformat(),
+        )
+
+    def carry_over(self, keys: Iterable[str]) -> None:
+        """Put dropped vacancies back in the queue, ahead of the new ones."""
+        with self._transaction():
+            self._connection.executemany(
+                "UPDATE vacancies SET status = 'carried_over', hard_condition = NULL WHERE key = ?",
+                [(key,) for key in keys],
+            )
+
     def judged(self, listed_since: datetime) -> list[Vacancy]:
         """The vacancies a model judged or the candidate saw: the ones a new vacancy may be a duplicate of.
 
@@ -297,7 +313,7 @@ class Store:
         )
 
     def summaries(self) -> dict[str, str]:
-        """Triage's latest summary of each vacancy, by key. One that waits for triage again has none: it has changed."""
+        """Triage's latest summary of each vacancy, by key. One that waits for triage again has none: it or the candidate profile has changed."""
         rows = self._connection.execute(
             """
             SELECT key, triage_results.summary FROM triage_results JOIN vacancies USING (key)

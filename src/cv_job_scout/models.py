@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 # or `triaged`. The others are final, short of a relisting or a rescore.
 VacancyStatus = Literal[
     "new",
-    # Left over the cap of an earlier run.
+    # Left over the cap of an earlier run, or dropped and then rescored.
     "carried_over",
     # Found by the source's first poll without a publication date, so there is no telling how old it is.
     "baseline",

@@ -53,7 +53,7 @@ An earlier vacancy of the same company with a similar title, listed by some sour
 _Avoid_: original, candidate
 
 **Seen vacancy**:
-A vacancy that has already been evaluated, with any outcome, including being dropped. It does not appear in a digest again. There are two exceptions. A duplicate stops being seen when a hard condition drops the vacancy it duplicates. The other: a source lists a vacancy that was dropped or found to be a duplicate again, and its decision fields have changed (title, company, location, remote, salary, or a publication date moved forward). It then stops being seen and goes to triage again.
+A vacancy that has already been evaluated, with any outcome, including being dropped. It does not appear in a digest again. There are three exceptions. A duplicate stops being seen when a hard condition drops the vacancy it duplicates. Another: a source lists a vacancy that was dropped or found to be a duplicate again, and its decision fields have changed (title, company, location, remote, salary, or a publication date moved forward). It then stops being seen and goes to triage again. The third: the candidate asks for a rescore.
 _Avoid_: processed, old
 
 ### Evaluation
@@ -65,6 +65,10 @@ _Avoid_: screening, pre-filter
 **Score**:
 A 0–100 rating of how well a vacancy that passed triage fits the candidate, with the recommended resume and a short rationale.
 _Avoid_: rating, match, grade
+
+**Rescore**:
+Another chance for recently found vacancies that a hard condition or triage dropped, asked for by the candidate after changing the candidate profile. Those that pass the current hard conditions, and all that triage dropped, go to triage again in the next run.
+_Avoid_: retry, re-evaluation
 
 ### Result
 
