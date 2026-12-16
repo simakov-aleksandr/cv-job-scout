@@ -1,5 +1,6 @@
 """One run: collect vacancies, evaluate the new ones, archive the digest and send it (ADR 0003)."""
 
+from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from pathlib import Path
 import httpx
 
 from cv_job_scout.digest import Digest, build_digest
+from cv_job_scout.duplicates import find_possible_duplicates
 from cv_job_scout.evaluation import Evaluation
 from cv_job_scout.evaluator import EvaluationError, Evaluator, Stage
 from cv_job_scout.hard_conditions import failed_condition
@@ -89,9 +91,12 @@ def collect(
                 listed = [baselined(vacancy) for vacancy in listed]
             store.add_poll(run_id, source.name, listed, now)
     # Vacancies left by earlier runs too: they have aged, and the candidate profile may have changed.
-    for vacancy in [*store.awaiting_triage(), *store.awaiting_score()]:
+    to_check = deque([*store.awaiting_triage(), *store.awaiting_score()])
+    while to_check:
+        vacancy = to_check.popleft()
         if condition := failed_condition(vacancy, workspace.profile, now):
-            store.set_filtered(vacancy.key, condition)
+            # Its duplicates are on their own now, and may break a condition as well.
+            to_check.extend(store.set_filtered(vacancy.key, condition))
     return failures
 
 
@@ -133,13 +138,18 @@ def evaluate(
     evaluation = Evaluation(workspace, evaluator, workspace.runs_dir / str(run_id))
     size = workspace.settings.batch_size
 
+    candidates = store.awaiting_triage()
+    possible_duplicates = find_possible_duplicates(
+        candidates, store.judged(), store.summaries()
+    )
+
     def triage(batch: Sequence[Vacancy]) -> None:
-        store.add_triage_results(run_id, evaluation.triage(batch))
+        store.add_triage_results(run_id, evaluation.triage(batch, possible_duplicates))
 
     def score(batch: Sequence[Vacancy]) -> None:
         store.add_score_results(run_id, evaluation.score(batch))
 
-    failures = in_batches("triage", triage, store.awaiting_triage(), size)
+    failures = in_batches("triage", triage, candidates, size)
     return failures + in_batches("score", score, store.awaiting_score(), size)
 
 

@@ -1,5 +1,6 @@
 """Domain types the modules pass to each other."""
 
+from collections import Counter
 from typing import Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
@@ -75,6 +76,31 @@ class Vacancy(BaseModel):
     hard_condition: HardCondition | None = None
 
 
+class PossibleDuplicate(BaseModel):
+    """An earlier vacancy of the same company with a similar title, as triage sees it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    key: str
+    source: str
+    company: str
+    title: str
+    url: str
+    location: str | None
+    # Triage's summary. A vacancy of the same run has none yet: the start of its text stands in.
+    summary: str | None
+    text: str | None
+
+
+class DuplicateCheck(BaseModel):
+    """Triage's comparison of a vacancy with one of its possible duplicates."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    key: str
+    decision: Literal["duplicate", "different", "unclear"]
+
+
 class TriageResult(BaseModel):
     """Triage of one vacancy."""
 
@@ -85,6 +111,32 @@ class TriageResult(BaseModel):
     # The id of a rejection reason.
     reason: str | None
     summary: str = Field(min_length=1)
+    # A possible duplicate left out is as good as unclear.
+    duplicates: list[DuplicateCheck]
+
+    @property
+    def duplicate_of(self) -> str | None:
+        """The key of the vacancy it repeats."""
+        return next(
+            (check.key for check in self.duplicates if check.decision == "duplicate"),
+            None,
+        )
+
+    @property
+    def status(self) -> VacancyStatus:
+        """Where the vacancy goes. A duplicate is one whether or not it is relevant."""
+        if self.duplicate_of is not None:
+            return "duplicate"
+        return "triaged" if self.relevant else "triaged_out"
+
+    @model_validator(mode="after")
+    def checks_each_possible_duplicate_once(self) -> Self:
+        counts = Counter(check.key for check in self.duplicates)
+        if repeated := [key for key, count in counts.items() if count > 1]:
+            raise ValueError(
+                f"possible duplicates answered more than once: {', '.join(repeated)}"
+            )
+        return self
 
     @model_validator(mode="after")
     def has_a_reason_exactly_when_not_relevant(self) -> Self:

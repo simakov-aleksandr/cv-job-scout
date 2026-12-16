@@ -25,6 +25,17 @@ SINCE_LAST_DIGEST = (
     "run_id > (SELECT coalesce(max(id), 0) FROM runs WHERE status = 'done')"
 )
 
+# What a hard condition or triage may decide by, besides the publication date.
+DECISION_FIELDS = (
+    "title",
+    "roles",
+    "company",
+    "location",
+    "is_remote",
+    "workplace_type",
+    "salary",
+)
+
 
 class Store:
     """Each method that writes is one transaction: a killed run leaves every vacancy in a status the next run knows."""
@@ -69,7 +80,14 @@ class Store:
     def add_poll(
         self, run_id: int, source: str, listed: list[Vacancy], now: datetime
     ) -> None:
-        """Record a successful poll. New vacancies are added with the status they come with."""
+        """Record a successful poll. New vacancies are added with the status they come with.
+
+        A dropped vacancy or a duplicate whose decision fields have changed is written anew and is new again.
+        """
+        by_key: dict[str, Vacancy] = {}
+        for vacancy in listed:
+            # Of two entries with one key the first counts: the other would look like a change in every run.
+            by_key.setdefault(vacancy.key, vacancy)
         with self._transaction():
             self._connection.execute(
                 "INSERT INTO run_sources (run_id, source, fetched) VALUES (?, ?, ?)",
@@ -83,8 +101,34 @@ class Store:
                         :workplace_type, :published_at, :text, :salary, :status, :now)
                 ON CONFLICT (key) DO NOTHING
                 """,
-                [vacancy_row(vacancy) | {"now": now.isoformat()} for vacancy in listed],
+                [
+                    vacancy_row(vacancy) | {"now": now.isoformat()}
+                    for vacancy in by_key.values()
+                ],
             )
+            for stored in self._vacancies(
+                "source = ? AND status IN ('filtered', 'triaged_out', 'duplicate')",
+                source,
+            ):
+                vacancy = by_key.get(stored.key)
+                if vacancy and has_changed(stored, vacancy):
+                    self._renew(stored, vacancy)
+
+    def _renew(self, stored: Vacancy, listed: Vacancy) -> None:
+        """Replace what is stored with what the source lists now and queue the vacancy for triage again."""
+        published = [v.published_at for v in (stored, listed) if v.published_at]
+        # A date that moved back or went missing is no news: the latest one known stays.
+        fresh = listed.model_copy(update={"published_at": max(published, default=None)})
+        self._connection.execute(
+            """
+            UPDATE vacancies
+            SET url = :url, company = :company, title = :title, roles = :roles, location = :location,
+                is_remote = :is_remote, workplace_type = :workplace_type, published_at = :published_at,
+                text = :text, salary = :salary, status = 'new', hard_condition = NULL, duplicate_of = NULL
+            WHERE key = :key
+            """,
+            vacancy_row(fresh),
+        )
 
     def add_failed_poll(self, run_id: int, source: str, error: str) -> None:
         self._connection.execute(
@@ -118,11 +162,40 @@ class Store:
     def awaiting_triage(self) -> list[Vacancy]:
         return self._vacancies("status IN ('new', 'carried_over')")
 
-    def set_filtered(self, key: str, condition: HardCondition) -> None:
-        self._connection.execute(
-            "UPDATE vacancies SET status = 'filtered', hard_condition = ? WHERE key = ?",
-            (condition, key),
+    def judged(self) -> list[Vacancy]:
+        """The vacancies a model judged or the candidate saw: the ones a new vacancy may be a duplicate of.
+
+        Not the ones code dropped, so a copy of a vacancy that was too old is evaluated on its own.
+        """
+        return self._vacancies(
+            "status IN ('triaged_out', 'triaged', 'scored', 'notified')"
         )
+
+    def summaries(self) -> dict[str, str]:
+        """Triage's latest summary of every vacancy it read, by key."""
+        rows = self._connection.execute(
+            "SELECT key, summary FROM triage_results ORDER BY run_id"
+        )
+        return {row["key"]: row["summary"] for row in rows}
+
+    def set_filtered(self, key: str, condition: HardCondition) -> list[Vacancy]:
+        """Drop a vacancy by a hard condition. Its duplicates must not be lost with it: they are new again.
+
+        Returns them.
+        """
+        with self._transaction():
+            self._connection.execute(
+                "UPDATE vacancies SET status = 'filtered', hard_condition = ? WHERE key = ?",
+                (condition, key),
+            )
+            rows = self._connection.execute(
+                """
+                UPDATE vacancies SET status = 'new', duplicate_of = NULL
+                WHERE duplicate_of = ? AND status = 'duplicate' RETURNING *
+                """,
+                (key,),
+            ).fetchall()
+        return [vacancy_from_row(row) for row in rows]
 
     def add_triage_results(self, run_id: int, results: list[TriageResult]) -> None:
         with self._transaction():
@@ -133,11 +206,12 @@ class Store:
                     for result in results
                 ],
             )
-            self._set_status(
-                "triaged", [result.key for result in results if result.relevant]
-            )
-            self._set_status(
-                "triaged_out", [result.key for result in results if not result.relevant]
+            self._connection.executemany(
+                "UPDATE vacancies SET status = ?, duplicate_of = ? WHERE key = ?",
+                [
+                    (result.status, result.duplicate_of, result.key)
+                    for result in results
+                ],
             )
 
     def awaiting_score(self) -> list[Vacancy]:
@@ -208,9 +282,10 @@ class Store:
             [(status, key) for key in keys],
         )
 
-    def _vacancies(self, where: str) -> list[Vacancy]:
+    def _vacancies(self, where: str, *parameters: str) -> list[Vacancy]:
         rows = self._connection.execute(
-            f"SELECT * FROM vacancies WHERE {where} ORDER BY first_seen_at, rowid"  # noqa: S608 - our own SQL
+            f"SELECT * FROM vacancies WHERE {where} ORDER BY first_seen_at, rowid",  # noqa: S608 - our own SQL
+            parameters,
         )
         return [vacancy_from_row(row) for row in rows]
 
@@ -223,6 +298,17 @@ class Store:
             self._connection.execute("ROLLBACK")
             raise
         self._connection.execute("COMMIT")
+
+
+def has_changed(stored: Vacancy, listed: Vacancy) -> bool:
+    """Whether a decision field differs. The text alone is no change, and a date counts only when it moved forward."""
+    return any(
+        getattr(stored, field) != getattr(listed, field) for field in DECISION_FIELDS
+    ) or bool(
+        stored.published_at
+        and listed.published_at
+        and listed.published_at > stored.published_at
+    )
 
 
 def vacancy_row(vacancy: Vacancy) -> dict[str, object]:
