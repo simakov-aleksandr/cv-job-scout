@@ -1,7 +1,7 @@
 """Plain text out of the HTML that vacancy descriptions come in."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from html.parser import HTMLParser
 
 BLOCK_TAGS = {
@@ -95,4 +95,14 @@ def join_sections(sections: Iterable[str]) -> str:
     """The sections in order, a blank line between them, without the empty ones."""
     return "\n\n".join(
         stripped for section in sections if (stripped := section.strip())
+    )
+
+
+def facts_and_description(facts: Mapping[str, str | None], html: str | None) -> str:
+    """The stated facts that have no field in a vacancy, one per line, then the description as plain text."""
+    return join_sections(
+        [
+            "\n".join(f"{name}: {value}" for name, value in facts.items() if value),
+            html_to_text(html or ""),
+        ]
     )

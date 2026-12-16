@@ -59,8 +59,11 @@ class Vacancy(BaseModel):
     key: str
     source: str
     url: str
+    # Empty when the source does not say: an HN comment may not name it.
     company: str
     title: str
+    # The roles of a vacancy that offers several at once, as an HN comment may. Empty when the title is its one role.
+    roles: tuple[str, ...] = ()
     location: str | None = None
     is_remote: bool | None = None
     workplace_type: str | None = None

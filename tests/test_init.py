@@ -25,6 +25,23 @@ def test_init_creates_a_workspace_with_commented_templates(tmp_path: Path) -> No
         tomllib.loads(text)
 
 
+def test_init_enables_the_aggregators_without_a_country_filter(tmp_path: Path) -> None:
+    main(["init", str(tmp_path)])
+
+    sources = tomllib.loads((tmp_path / "sources.toml").read_text(encoding="utf-8"))
+
+    assert sources == {
+        "aggregator": [
+            {"adapter": "hn"},
+            {"adapter": "remotive", "params": {"category": "software-dev"}},
+            {
+                "adapter": "himalayas",
+                "params": {"q": "software engineer", "sort": "recent"},
+            },
+        ]
+    }
+
+
 def test_init_keeps_the_files_a_workspace_already_has(tmp_path: Path) -> None:
     (tmp_path / "profile.toml").write_text("# mine\n", encoding="utf-8")
 

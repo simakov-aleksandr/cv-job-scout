@@ -83,10 +83,10 @@ def item_text(item: ScoredVacancy, markup: Markup) -> str:
         return markup.escape(one_line(text))
 
     title = markup.link(one_line(vacancy.title), vacancy.url)
+    # An HN comment may not say whose vacancy it is.
+    company = f" — {plain(vacancy.company)}" if vacancy.company else ""
     lines = [
-        markup.bold.format(
-            f"{mark} {result.score} · {title} — {plain(vacancy.company)}"
-        ),
+        markup.bold.format(f"{mark} {result.score} · {title}{company}"),
         f"📄 Resume: {plain(result.resume)}",
         f"🎯 Why: {plain(result.rationale)}",
     ]

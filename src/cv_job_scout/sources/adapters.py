@@ -12,14 +12,23 @@ from cv_job_scout.sources import (
     freshteam,
     gem,
     greenhouse,
+    himalayas,
+    hn,
     lever,
     personio,
     recruitee,
+    remotive,
     rippling,
     teamtailor,
     workable,
 )
-from cv_job_scout.sources.config import Board, BoardAdapter
+from cv_job_scout.sources.config import (
+    Aggregator,
+    AggregatorAdapter,
+    Board,
+    BoardAdapter,
+    Source,
+)
 from cv_job_scout.sources.deadline import with_deadline
 
 BOARD_ADAPTERS: dict[BoardAdapter, Callable[[httpx.Client, Board], list[Vacancy]]] = {
@@ -36,6 +45,13 @@ BOARD_ADAPTERS: dict[BoardAdapter, Callable[[httpx.Client, Board], list[Vacancy]
     "breezy": breezy.fetch,
     "gem": gem.fetch,
 }
+AGGREGATOR_ADAPTERS: dict[
+    AggregatorAdapter, Callable[[httpx.Client, Aggregator], list[Vacancy]]
+] = {
+    "hn": hn.fetch,
+    "remotive": remotive.fetch,
+    "himalayas": himalayas.fetch,
+}
 # Boards that can be asked for one vacancy by its id, the last part of the vacancy's key.
 VACANCY_READERS: dict[BoardAdapter, Callable[[httpx.Client, Board, str], Vacancy]] = {
     "greenhouse": greenhouse.fetch_vacancy,
@@ -48,16 +64,19 @@ class SourceError(Exception):
     """The source could not be read. The message is a short reason."""
 
 
-def fetch(http: httpx.Client, board: Board, timeout: float) -> list[Vacancy]:
-    """The board's current vacancies. Raises SourceError, whatever went wrong.
+def fetch(http: httpx.Client, source: Source, timeout: float) -> list[Vacancy]:
+    """The source's current vacancies. Raises SourceError, whatever went wrong.
 
-    A board that is not read in `timeout` seconds, with all the requests it takes, has timed out.
+    A source that is not read in `timeout` seconds, with all the requests it takes, has timed out.
     """
+    limited = with_deadline(http, timeout)
     try:
-        return BOARD_ADAPTERS[board.adapter](with_deadline(http, timeout), board)
+        if isinstance(source, Aggregator):
+            return AGGREGATOR_ADAPTERS[source.adapter](limited, source)
+        return BOARD_ADAPTERS[source.adapter](limited, source)
     except (
         Exception
-    ) as error:  # a broken board, whatever the cause, must not stop the run
+    ) as error:  # a broken source, whatever the cause, must not stop the run
         raise SourceError(failure_reason(error)) from error
 
 

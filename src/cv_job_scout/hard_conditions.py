@@ -11,7 +11,7 @@ from cv_job_scout.models import (
     Vacancy,
     WorkplaceType,
 )
-from cv_job_scout.profile import CandidateProfile
+from cv_job_scout.profile import CandidateProfile, HardConditions
 
 # How vacancies name each workplace type.
 WORKPLACE_NAMES: dict[WorkplaceType, re.Pattern[str]] = {
@@ -34,17 +34,29 @@ def failed_condition(
         return "max_age_days"
     if vacancy.salary and is_below_floor(vacancy.salary, profile):
         return "min_salary"
-    title = vacancy.title
+    # One role that fits is enough to keep a vacancy that offers several.
+    failed = [
+        failed_title_condition(role, conditions)
+        for role in vacancy.roles or (vacancy.title,)
+    ]
+    if all(failed):
+        return failed[0]
+    if names_any(vacancy.company, conditions.company_stop_words):
+        return "company_stop_words"
+    if has_unaccepted_workplace(vacancy, conditions.workplace_types):
+        return "workplace_types"
+    return None
+
+
+def failed_title_condition(
+    title: str, conditions: HardConditions
+) -> HardCondition | None:
     if names_any(title, conditions.title_stop_words):
         return "title_stop_words"
     if names_any(title, conditions.title_stop_stack) and not names_any(
         title, conditions.title_wanted_stack
     ):
         return "title_stop_stack"
-    if names_any(vacancy.company, conditions.company_stop_words):
-        return "company_stop_words"
-    if has_unaccepted_workplace(vacancy, conditions.workplace_types):
-        return "workplace_types"
     return None
 
 
