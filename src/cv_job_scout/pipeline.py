@@ -5,21 +5,23 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, time
-from itertools import batched
 from pathlib import Path
 
 import httpx
 
-from cv_job_scout.digest import Digest, build_digest
+from cv_job_scout.batches import BatchCall, BatchRunner
+from cv_job_scout.digest import Digest, ServiceBlock, build_digest
 from cv_job_scout.duplicates import (
     DUPLICATE_WINDOW,
     as_offered,
     find_possible_duplicates,
+    with_similar_together,
 )
 from cv_job_scout.evaluation import Evaluation
-from cv_job_scout.evaluator import EvaluationError, Evaluator, Stage
+from cv_job_scout.evaluator import Evaluator
 from cv_job_scout.hard_conditions import failed_condition, is_too_old
-from cv_job_scout.models import Post, Vacancy
+from cv_job_scout.lock import run_lock
+from cv_job_scout.models import Post, PostResult, ScoreResult, TriageResult, Vacancy
 from cv_job_scout.posts import read_links
 from cv_job_scout.sources import adapters
 from cv_job_scout.sources.config import Sources, VacancySource
@@ -47,21 +49,38 @@ def run(
     now: Callable[[], datetime],
     bot: TelegramBot | None = None,
 ) -> RunResult:
-    """Without a `bot` the digest is only archived."""
-    with open_store(workspace.db_path) as store:
+    """Without a `bot` the digest is only archived.
+
+    Raises RunInProgressError, with nothing done, when another run is going in the workspace.
+    """
+    with run_lock(workspace.lock_path), open_store(workspace.db_path) as store:
         run_id = store.open_run(now())
         try:
+            settings = workspace.settings
             evaluation = Evaluation(
                 workspace, evaluator, workspace.runs_dir / str(run_id)
             )
-            failures = collect(workspace, store, run_id, http, now())
-            failures += parse_posts(workspace, store, run_id, http, evaluation, now())
+            runner = BatchRunner(settings.batch_size, settings.concurrency)
+            failed_sources = collect(workspace, store, run_id, http, now())
+            failed_batches = parse_posts(
+                workspace, store, run_id, http, evaluation, runner, now()
+            )
             apply_hard_conditions(workspace, store, now())
-            failures += evaluate(workspace, store, run_id, evaluation, now())
+            failed_batches += evaluate(
+                store, run_id, evaluation, runner, settings.max_candidates, now()
+            )
+            service = ServiceBlock(
+                failed_sources=failed_sources,
+                broken_sources=store.broken_sources(run_id, settings.broken_after),
+                unread_links=store.unread_links_since_last_digest(),
+                failed_batches=failed_batches,
+                limit_reason=runner.limit_reason,
+                waiting=len(store.awaiting_triage()) + len(store.awaiting_score()),
+            )
             digest = build_digest(
                 store.scored_since_last_digest(),
                 store.reviewed_since_last_digest(),
-                store.unread_links_since_last_digest(),
+                service,
                 workspace.settings.digest,
             )
             # Archived first: a kill between the two repeats vacancies in the next digest, never loses them.
@@ -70,6 +89,9 @@ def run(
         except BaseException:
             store.fail_run(run_id, now())
             raise
+    failures = [*failed_sources, *failed_batches]
+    if runner.limit_reason:
+        failures.append(f"model calls stopped: {runner.limit_reason}")
     # The run is already recorded as done: a digest that does not reach the chat can be read in the archive.
     if bot:
         failures += send(bot, digest)
@@ -125,6 +147,7 @@ def parse_posts(
     run_id: int,
     http: httpx.Client,
     evaluation: Evaluation,
+    runner: BatchRunner,
     now: datetime,
 ) -> list[str]:
     """Turn the waiting posts into vacancies and read the original vacancies they link to.
@@ -143,15 +166,20 @@ def parse_posts(
         http, workspace.sources.board, workspace.settings.source_timeout
     )
 
-    def parse(batch: Sequence[Post]) -> None:
-        results = {result.key: result for result in evaluation.parse_posts(batch)}
-        for post in batch:
-            outcome = read_links(
-                post, results[post.key].vacancies, original_vacancies, store.vacancy
-            )
-            store.add_parsed_post(run_id, post, outcome, now)
+    def parse(batch: Sequence[Post]) -> BatchCall[PostResult]:
+        return lambda name: evaluation.parse_posts(name, batch)
 
-    return in_batches("posts", parse, queue, workspace.settings.batch_size)
+    def record(results: Sequence[PostResult]) -> None:
+        parsed = {result.key: result.vacancies for result in results}
+        # In the order posted, whatever the order of the answer.
+        for post in queue:
+            if post.key in parsed:
+                outcome = read_links(
+                    post, parsed[post.key], original_vacancies, store.vacancy
+                )
+                store.add_parsed_post(run_id, post, outcome, now)
+
+    return runner.run("posts", queue, parse, record)
 
 
 def apply_hard_conditions(workspace: Workspace, store: Store, now: datetime) -> None:
@@ -193,48 +221,45 @@ def baselined(vacancy: Vacancy) -> Vacancy:
 
 
 def evaluate(
-    workspace: Workspace,
     store: Store,
     run_id: int,
     evaluation: Evaluation,
+    runner: BatchRunner,
+    cap: int,
     now: datetime,
 ) -> list[str]:
     """Triage what waits for it, then score everything that passed, in this run or an earlier one.
 
-    Each batch's results are stored as it returns. A failed batch leaves its vacancies in the queue for the next
-    run. Returns the failed batches, each with the reason.
+    At most `cap` vacancies go to triage, the rest are carried over. Each batch's results are stored as it returns.
+    A failed batch leaves its vacancies in the queue for the next run. Returns the failed batches, each with the
+    reason.
     """
-    size = workspace.settings.batch_size
-
-    queue = store.awaiting_triage()
+    waiting = store.awaiting_triage()
+    carried_over = store.carry_over_beyond(cap)
+    # In the order found: a possible duplicate is an earlier vacancy.
+    queue = [vacancy for vacancy in waiting if vacancy.key not in carried_over]
     found = find_possible_duplicates(queue, store.judged(now - DUPLICATE_WINDOW))
 
-    def triage(batch: Sequence[Vacancy]) -> None:
-        # Read for each batch: the batches before it have added theirs.
+    def triage(batch: Sequence[Vacancy]) -> BatchCall[TriageResult]:
+        # Read for each batch: the ones that have returned by now have added theirs.
         offered = as_offered(batch, found, store.summaries())
-        store.add_triage_results(run_id, evaluation.triage(batch, offered))
+        return lambda name: evaluation.triage(name, batch, offered)
 
-    def score(batch: Sequence[Vacancy]) -> None:
-        store.add_score_results(run_id, evaluation.score(batch))
+    def score(batch: Sequence[Vacancy]) -> BatchCall[ScoreResult]:
+        return lambda name: evaluation.score(name, batch)
 
-    failures = in_batches("triage", triage, queue, size)
-    return failures + in_batches("score", score, store.awaiting_score(), size)
-
-
-def in_batches[Item](
-    stage: Stage,
-    evaluate_batch: Callable[[Sequence[Item]], None],
-    items: list[Item],
-    size: int,
-) -> list[str]:
-    """Returns the failed batches, each with the reason."""
-    failures: list[str] = []
-    for number, batch in enumerate(batched(items, size, strict=False), start=1):
-        try:
-            evaluate_batch(batch)
-        except EvaluationError as error:
-            failures.append(f"{stage} batch {number}: {error}")
-    return failures
+    failures = runner.run(
+        "triage",
+        with_similar_together(queue, found),
+        triage,
+        lambda results: store.add_triage_results(run_id, results),
+    )
+    return failures + runner.run(
+        "score",
+        store.awaiting_score(),
+        score,
+        lambda results: store.add_score_results(run_id, results),
+    )
 
 
 def archive(workspace: Workspace, run_id: int, digest: Digest, now: datetime) -> Path:

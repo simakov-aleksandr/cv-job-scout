@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 import pytest
 
+from cv_job_scout.evaluator import ModelCall, SubscriptionLimitError
 from cv_job_scout.models import Salary
 from cv_job_scout.store import open_store
 from cv_job_scout.workspace import load_workspace
@@ -113,7 +114,7 @@ def test_a_recorded_preview_is_read_into_posts_with_their_vacancy_links(
 
     posts = sent_posts(channel)
     # The older posts are over max_age_days.
-    assert list(posts) == RECENT_POSTS
+    assert sorted(posts) == RECENT_POSTS
     peec = posts[f"{CHANNEL}:2415"]
     assert peec["text"].startswith("Senior Frontend Engineer в Peec AI\n\n📍Берлин")
     assert "тут [link 1]" in peec["text"]
@@ -315,7 +316,9 @@ def test_an_unread_link_leaves_the_vacancy_of_the_post_and_is_counted(
     vacancy = channel.vacancies()[f"{POST}:1"]
     assert (vacancy.title, vacancy.url) == ("Platform Engineer", ACME_LINK)
     assert vacancy.text == "Acme hires. Apply here"
-    assert f"{CHANNEL}: 1 link not read" in digest_text(channel)
+    assert digest_text(channel).endswith(
+        f"\n\n**⚙️ Service**\n- {CHANNEL}: 1 link not read\n"
+    )
 
     channel.run()
 
@@ -402,7 +405,33 @@ def test_posts_of_a_failed_batch_wait_for_the_next_run(channel: Scout) -> None:
 
     channel.run()
 
-    assert channel.evaluator.keys("posts") == [[POST], [POST, f"{CHANNEL}:2"]]
+    # The failed batch was tried twice.
+    assert channel.evaluator.keys("posts") == [
+        [POST],
+        [POST],
+        [POST, f"{CHANNEL}:2"],
+    ]
+
+
+def test_a_subscription_limit_while_parsing_posts_stops_every_later_call(
+    channel: Scout, ashby_linear: dict[str, Any]
+) -> None:
+    add_source(channel, SOURCES)
+    channel.boards.answers[LINEAR_BOARD] = ashby_linear
+    publish(channel, post_html(1, "Acme"))
+
+    def limited(_call: ModelCall, _answer: object) -> object:
+        raise SubscriptionLimitError("You've hit your limit")
+
+    channel.evaluator.distort = limited
+
+    assert channel.run().failures == ["model calls stopped: You've hit your limit"]
+
+    assert [call.stage for call in channel.evaluator.calls] == ["posts"]
+    channel.evaluator.distort = lambda _call, answer: answer
+    channel.evaluator.calls.clear()
+    channel.run()
+    assert channel.evaluator.keys("posts") == [[POST]]
 
 
 def test_a_link_number_the_post_does_not_have_fails_the_batch(channel: Scout) -> None:

@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 
 from cv_job_scout.evaluator import ClaudeEvaluator, Evaluator
+from cv_job_scout.lock import RunInProgressError
 from cv_job_scout.pipeline import run
 from cv_job_scout.sources.adding import NotAddedError, add_source
 from cv_job_scout.telegram import (
@@ -177,6 +178,9 @@ def run_command(
         return 2
     try:
         result = run(workspace, http, evaluator, now, bot)
+    except RunInProgressError as error:
+        print(f"Not started: {error}", file=sys.stderr)
+        return 2
     except Exception as error:  # noqa: BLE001 - a scheduled run must not fail silently, whatever broke
         first_line = next(iter(str(error).splitlines()), "")
         reason = f"{type(error).__name__}: {first_line}"

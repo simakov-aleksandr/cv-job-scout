@@ -5,6 +5,8 @@ version: 1
 components:
   cli: { in: src/cv_job_scout/cli.py }
   pipeline: { in: src/cv_job_scout/pipeline.py }
+  lock: { in: src/cv_job_scout/lock.py }
+  batches: { in: src/cv_job_scout/batches.py }
   # turns a parsed Telegram post into vacancies
   posts: { in: src/cv_job_scout/posts.py }
   evaluation: { in: src/cv_job_scout/evaluation.py }
@@ -51,10 +53,14 @@ components:
 
 rules:
   cli:
-    may_depend_on: [pipeline, evaluator, telegram, adding, workspace]
+    may_depend_on: [pipeline, lock, evaluator, telegram, adding, workspace]
   pipeline:
-    may_depend_on: [evaluation, evaluator, posts, hard_conditions, duplicates, digest, telegram, store, adapters, original_vacancy, source_config, workspace, models]
+    may_depend_on: [lock, batches, evaluation, evaluator, posts, hard_conditions, duplicates, digest, telegram, store, adapters, original_vacancy, source_config, workspace, models]
     because: Python drives the run (ADR 0003), and only the pipeline knows the order of its steps.
+  lock:
+    may_depend_on: []
+  batches:
+    may_depend_on: [evaluator]
   posts:
     may_depend_on: [adapters, original_vacancy, vacancy_links, models]
   evaluation:

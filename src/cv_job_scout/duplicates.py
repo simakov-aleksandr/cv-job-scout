@@ -42,6 +42,26 @@ def find_possible_duplicates(
     return found
 
 
+def with_similar_together(
+    queue: Sequence[Vacancy], found: Mapping[str, Sequence[Vacancy]]
+) -> list[Vacancy]:
+    """The queue with each vacancy moved up to its possible duplicates there.
+
+    In one batch they need no text of each other, and batches that run at once cannot give each other summaries.
+    """
+    groups: list[list[Vacancy]] = []
+    group_of: dict[str, list[Vacancy]] = {}
+    for vacancy in queue:
+        group = next(
+            (group_of[p.key] for p in found[vacancy.key] if p.key in group_of), None
+        )
+        if group is None:
+            groups.append(group := [])
+        group.append(vacancy)
+        group_of[vacancy.key] = group
+    return [vacancy for group in groups for vacancy in group]
+
+
 def as_offered(
     batch: Sequence[Vacancy],
     found: Mapping[str, Sequence[Vacancy]],

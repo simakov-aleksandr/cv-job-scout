@@ -1,6 +1,7 @@
 """The port every model call goes through, and `claude -p` behind it (ADR 0001)."""
 
 import json
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,16 +23,34 @@ class ModelCall:
     schema: dict[str, Any]
     # The vacancies or the posts, as JSON.
     batch: str
+    # Seconds to answer in.
+    timeout: float
 
 
 class EvaluationError(Exception):
     """A model call gave no usable answer. The message is a short reason."""
 
 
+class SubscriptionLimitError(EvaluationError):
+    """The subscription's limit is spent, so further calls would fail too."""
+
+
 class Evaluator(Protocol):
     def evaluate(self, call: ModelCall) -> object:
-        """The model's answer as parsed JSON, not validated. Raises EvaluationError when there is none."""
+        """The model's answer as parsed JSON, not validated. Raises EvaluationError when there is none.
+
+        Called from several threads at once.
+        """
         ...
+
+
+# How Claude Code says it: "You've hit your limit · resets 6pm", "5-hour limit reached", "You're out of usage
+# credits". Not "Context limit reached", nor a busy server's "not your usage limit": those concern one call.
+SUBSCRIPTION_LIMIT = re.compile(
+    r"(hit|reached) your [^.]*\blimit\b|out of (extra )?usage|(?<!not your )usage limit"
+    r"|(hour|session|weekly|spend) limit reached",
+    re.IGNORECASE,
+)
 
 
 # Longest part of an unexpected output that goes into a failure's reason.
@@ -55,8 +74,11 @@ class ClaudeEvaluator:
                 encoding="utf-8",
                 errors="replace",
                 cwd=self.cwd,
+                timeout=call.timeout,
                 check=False,
             )
+        except subprocess.TimeoutExpired as error:
+            raise EvaluationError(f"no answer in {call.timeout:g} seconds") from error
         except OSError as error:
             raise EvaluationError(
                 f"cannot start claude, install Claude Code: {error}"
@@ -88,14 +110,12 @@ def structured_output(completed: subprocess.CompletedProcess[str]) -> object:
     except ValueError:
         output = None
     if isinstance(output, dict) and output.get("is_error"):
-        raise EvaluationError(
+        raise failed_call(
             str(output.get("result") or "claude reported an error without a reason")
         )
     if completed.returncode != 0:
         excerpt = (completed.stderr or completed.stdout).strip()[-OUTPUT_EXCERPT:]
-        raise EvaluationError(
-            f"claude exited with code {completed.returncode}: {excerpt}"
-        )
+        raise failed_call(f"claude exited with code {completed.returncode}: {excerpt}")
     if not isinstance(output, dict):
         raise EvaluationError(
             f"claude printed no JSON: {completed.stdout.strip()[:OUTPUT_EXCERPT]}"
@@ -105,3 +125,8 @@ def structured_output(completed: subprocess.CompletedProcess[str]) -> object:
             f"no structured output: {str(output.get('result'))[:OUTPUT_EXCERPT]}"
         )
     return output["structured_output"]
+
+
+def failed_call(reason: str) -> EvaluationError:
+    is_limit = SUBSCRIPTION_LIMIT.search(reason)
+    return SubscriptionLimitError(reason) if is_limit else EvaluationError(reason)

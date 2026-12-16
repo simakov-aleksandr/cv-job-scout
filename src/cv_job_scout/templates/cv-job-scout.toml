@@ -1,9 +1,17 @@
 # Run settings. Everything here is optional: a commented-out line shows the default.
 
+# Most new vacancies the models read in one run. The rest go first in the next run.
+# max_candidates = 80
 # Vacancies, or Telegram posts, per model call.
 # batch_size = 10
+# Model calls at a time.
+# concurrency = 4
+# Seconds one model call has to answer. One that takes longer is tried once more.
+# model_timeout = 600
 # Seconds to read one source, a board, an aggregator or a Telegram channel. One that takes longer is reported as failed and does not hold up the run.
 # source_timeout = 600
+# The digest calls a source broken once it has failed or listed no vacancies this many runs in a row.
+# broken_after = 2
 
 # Models, as aliases or full ids that `claude --model` accepts.
 # [models]

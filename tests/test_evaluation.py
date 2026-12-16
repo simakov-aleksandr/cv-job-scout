@@ -24,7 +24,7 @@ def test_passed_vacancies_are_scored_and_rejected_ones_are_not(scout: Scout) -> 
 
 def test_vacancies_are_evaluated_in_batches_of_batch_size(scout: Scout) -> None:
     (scout.folder / "cv-job-scout.toml").write_text(
-        "batch_size = 2\n", encoding="utf-8"
+        "batch_size = 2\nconcurrency = 1\n", encoding="utf-8"
     )
 
     scout.run()
@@ -38,7 +38,7 @@ def test_vacancies_are_evaluated_in_batches_of_batch_size(scout: Scout) -> None:
 
 def test_a_failed_batch_leaves_the_results_of_the_others(scout: Scout) -> None:
     (scout.folder / "cv-job-scout.toml").write_text(
-        "batch_size = 2\n", encoding="utf-8"
+        "batch_size = 2\nconcurrency = 1\n", encoding="utf-8"
     )
 
     def without_first_result(call: ModelCall, answer: dict[str, Any]) -> object:

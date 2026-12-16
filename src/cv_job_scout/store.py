@@ -219,6 +219,26 @@ class Store:
             (run_id, source, error),
         )
 
+    def broken_sources(self, run_id: int, after: int) -> dict[str, int]:
+        """The sources whose polls failed or listed nothing at least `after` times in a row, up to this run's.
+
+        Each with how many times. Only those the run polled: a run that skips a source says nothing about it.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT source, count(*) AS polls
+            FROM run_sources JOIN (
+                SELECT source, max(run_id) AS last_polled,
+                       coalesce(max(run_id) FILTER (WHERE fetched > 0), 0) AS last_read
+                FROM run_sources GROUP BY source
+            ) USING (source)
+            WHERE last_polled = ? AND run_id > last_read
+            GROUP BY source HAVING count(*) >= ? ORDER BY source
+            """,
+            (run_id, after),
+        )
+        return {row["source"]: row["polls"] for row in rows}
+
     def was_polled(self, source: str) -> bool:
         """Whether any run has read the source without an error."""
         row = self._connection.execute(
@@ -244,6 +264,25 @@ class Store:
 
     def awaiting_triage(self) -> list[Vacancy]:
         return self._vacancies("status IN ('new', 'carried_over')")
+
+    def carry_over_beyond(self, cap: int) -> set[str]:
+        """Leave `cap` of the vacancies awaiting triage to this run and carry the rest over. Returns the rest's keys.
+
+        Those carried over before stay first, then the new ones, each group freshest first. A vacancy without a date
+        is as fresh as when it was found.
+        """
+        rows = self._connection.execute(
+            """
+            UPDATE vacancies SET status = 'carried_over' WHERE key IN (
+                SELECT key FROM vacancies WHERE status IN ('new', 'carried_over')
+                ORDER BY status = 'carried_over' DESC,
+                         julianday(coalesce(published_at, first_seen_at)) DESC, rowid
+                LIMIT -1 OFFSET ?
+            ) RETURNING key
+            """,
+            (cap,),
+        ).fetchall()
+        return {row["key"] for row in rows}
 
     def judged(self, listed_since: datetime) -> list[Vacancy]:
         """The vacancies a model judged or the candidate saw: the ones a new vacancy may be a duplicate of.
