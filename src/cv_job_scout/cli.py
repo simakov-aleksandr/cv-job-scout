@@ -12,6 +12,13 @@ import httpx
 from cv_job_scout.evaluator import ClaudeEvaluator, Evaluator
 from cv_job_scout.lock import RunInProgressError
 from cv_job_scout.pipeline import run
+from cv_job_scout.schedule import (
+    Machine,
+    ScheduleError,
+    scheduler,
+    this_machine,
+    unreachable_folder_warning,
+)
 from cv_job_scout.sources.adding import NotAddedError, add_source
 from cv_job_scout.telegram import (
     MissingSecretsError,
@@ -42,16 +49,20 @@ def main(
     http: httpx.Client | None = None,
     evaluator: Evaluator | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    machine: Machine | None = None,
 ) -> int:
     """Run one command and return the exit code: 0 done, 1 something failed on the way or `validate` found problems,
     2 not started.
     """
     args = build_parser().parse_args(argv)
+    machine = machine or this_machine()
     if args.command == "init":
-        return init_command(args.folder.expanduser().resolve())
+        return init_command(args.folder.expanduser().resolve(), machine)
     folder = args.workspace.expanduser().resolve()
     if args.command == "validate":
         return validate_command(folder)
+    if args.command == "schedule":
+        return schedule_command(folder, machine, args.action)
     with http or httpx.Client(timeout=HTTP_TIMEOUT) as client:
         if args.command == "telegram":
             return telegram_test_command(folder, client)
@@ -119,6 +130,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="add the source even if it does not answer or is empty",
     )
     add_workspace_option(add)
+    schedule = commands.add_parser(
+        "schedule", help="run the workspace at the times in its settings"
+    )
+    actions = schedule.add_subparsers(dest="action", required=True)
+    for action, summary in (
+        ("install", "start the scheduled runs, or apply new times"),
+        ("uninstall", "stop this workspace's scheduled runs"),
+        ("status", "show what is installed for this workspace"),
+    ):
+        add_workspace_option(actions.add_parser(action, help=summary))
     return parser
 
 
@@ -134,7 +155,7 @@ def add_workspace_option(command: argparse.ArgumentParser) -> None:
     )
 
 
-def init_command(folder: Path) -> int:
+def init_command(folder: Path, machine: Machine) -> int:
     created = init_workspace(folder)
     print(f"Workspace: {folder}")
     print(
@@ -142,6 +163,7 @@ def init_command(folder: Path) -> int:
         if created
         else "Nothing to create: every file is already there"
     )
+    warn_if_unreachable(machine, folder)
     return 0
 
 
@@ -232,6 +254,33 @@ def sources_add_command(
         print(error, file=sys.stderr)
         return 1
     return 0
+
+
+def schedule_command(folder: Path, machine: Machine, action: str) -> int:
+    try:
+        entries = scheduler(machine, folder)
+        match action:
+            case "install":
+                # All of it: with a mistake in any file, every scheduled run would fail.
+                times = load_workspace(folder).settings.schedule.times
+                warn_if_unreachable(machine, folder)
+                print(entries.install(times))
+            case "uninstall":
+                print(entries.uninstall())
+            case _:
+                print(entries.status())
+    except WorkspaceError as error:
+        print(error, file=sys.stderr)
+        return 2
+    except (ScheduleError, OSError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+def warn_if_unreachable(machine: Machine, folder: Path) -> None:
+    if warning := unreachable_folder_warning(machine, folder):
+        print(warning, file=sys.stderr)
 
 
 def telegram_test_command(folder: Path, http: httpx.Client) -> int:

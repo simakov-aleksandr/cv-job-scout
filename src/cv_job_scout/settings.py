@@ -1,6 +1,22 @@
 """Run settings, the workspace's `cv-job-scout.toml`. Every setting has a default, so the file may be empty."""
 
-from pydantic import BaseModel, ConfigDict, Field
+import re
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from cv_job_scout.validation import check_listed_once
+
+
+def time_of_day(value: str) -> str:
+    if not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", value):
+        raise ValueError("must be HH:MM, from 00:00 to 23:59")
+    return value
+
+
+def listed_once(values: list[str]) -> list[str]:
+    check_listed_once(values)
+    return values
 
 
 class ModelSettings(BaseModel):
@@ -21,6 +37,17 @@ class DigestSettings(BaseModel):
     max_items: int = Field(default=10, gt=0)
 
 
+class ScheduleSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # Local times of day that `schedule install` starts a run at, as HH:MM.
+    times: Annotated[
+        list[Annotated[str, AfterValidator(time_of_day)]],
+        Field(min_length=1),
+        AfterValidator(listed_once),
+    ] = ["09:00", "18:00"]
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -38,3 +65,4 @@ class Settings(BaseModel):
     broken_after: int = Field(default=2, gt=0)
     models: ModelSettings = ModelSettings()
     digest: DigestSettings = DigestSettings()
+    schedule: ScheduleSettings = ScheduleSettings()

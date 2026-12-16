@@ -32,6 +32,13 @@ def reason_id(old: str, new: str) -> Callable[[Path], None]:
     return edit("profile.toml", f'id = "{old}"', f'id = "{new}"')
 
 
+def schedule_times(times: str) -> Callable[[Path], None]:
+    def change(folder: Path) -> None:
+        (folder / "cv-job-scout.toml").write_text(f"[schedule]\ntimes = [{times}]\n")
+
+    return change
+
+
 def test_validate_accepts_a_complete_workspace(
     scout: Scout, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -107,6 +114,18 @@ def test_validate_accepts_a_complete_workspace(
         (
             lambda folder: (folder / "cv-job-scout.toml").write_text("batch_size = 0"),
             "cv-job-scout.toml: batch_size: ",
+        ),
+        (
+            schedule_times('"9:00"'),
+            "cv-job-scout.toml: schedule.times.0: must be HH:MM, from 00:00 to 23:59",
+        ),
+        (
+            schedule_times('"09:00", "09:00"'),
+            "cv-job-scout.toml: schedule.times: listed more than once: 09:00",
+        ),
+        (
+            schedule_times(""),
+            "cv-job-scout.toml: schedule.times: ",
         ),
     ],
 )

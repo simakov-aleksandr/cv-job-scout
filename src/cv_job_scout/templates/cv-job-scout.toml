@@ -27,3 +27,7 @@
 # threshold = 70
 # Most vacancies in one digest.
 # max_items = 10
+
+# [schedule]
+# When to run, in local time. After a change, run `cv-job-scout schedule install` again.
+# times = ["09:00", "18:00"]
