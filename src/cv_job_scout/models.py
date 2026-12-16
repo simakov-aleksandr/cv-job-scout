@@ -4,9 +4,16 @@ from collections import Counter
 from collections.abc import Iterable
 from typing import Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    model_validator,
+)
 
-from cv_job_scout.usage import ModelUsage
+from cv_job_scout.usage import ModelUsage, sum_by_model
 
 # The statuses are the run's queue (ADR 0003): a run picks up what earlier runs left in `new`, `carried_over`
 # or `triaged`. The others are final, short of a relisting or a rescore.
@@ -273,12 +280,16 @@ class RunMetrics(BaseModel):
     scored: int = 0
     # Listed in the digest.
     notified: int = 0
-    # One entry per model.
+    # Added call by call, from several threads. Stored as one entry per model.
     usage: list[ModelUsage] = []
 
     @property
     def tokens(self) -> int:
         return sum(usage.total for usage in self.usage)
+
+    @field_serializer("usage")
+    def one_entry_per_model(self, usage: list[ModelUsage]) -> list[ModelUsage]:
+        return sum_by_model(usage)
 
     def add_triage(self, results: Iterable[TriageResult]) -> None:
         for result in results:

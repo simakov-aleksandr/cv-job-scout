@@ -59,7 +59,7 @@ rules:
   cli:
     may_depend_on: [pipeline, lock, evaluator, metrics, store, telegram, adding, workspace]
   pipeline:
-    may_depend_on: [lock, batches, evaluation, evaluator, posts, hard_conditions, duplicates, digest, metrics, telegram, store, adapters, original_vacancy, source_config, workspace, models, usage]
+    may_depend_on: [lock, batches, evaluation, evaluator, posts, hard_conditions, duplicates, digest, metrics, telegram, store, adapters, original_vacancy, source_config, workspace, models]
     because: Python drives the run (ADR 0003), and only the pipeline knows the order of its steps.
   lock:
     may_depend_on: []
