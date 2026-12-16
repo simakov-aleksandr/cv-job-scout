@@ -1,0 +1,8 @@
+[files]
+extend-exclude = [
+    "tests/fixtures/", # pages and feeds recorded from job boards, in several languages
+]
+
+[default.extend-words]
+# A company name, not a misspelling of "seize".
+seez = "seez"

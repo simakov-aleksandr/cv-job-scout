@@ -1,38 +1,55 @@
 # Git hooks. `mise install` installs them (see [hooks] in mise.toml).
+# `mise run check` runs the pre-commit and pre-push stages over all files, and CI calls it.
+# Checks only report. `mise run fix` applies Ruff's fixes.
 
+# Fast checks, about a second together.
 pre-commit:
   parallel: true
   jobs:
     - name: ruff check
       glob: "*.{py,pyi}"
-      run: uv run --locked ruff check --force-exclude {staged_files}
+      run: mise exec -- uv run --locked ruff check --force-exclude {staged_files}
     - name: ruff format
       glob: "*.{py,pyi}"
-      run: uv run --locked ruff format --check --force-exclude {staged_files}
-    - name: secrets
+      run: mise exec -- uv run --locked ruff format --check --force-exclude {staged_files}
+    - name: ty
+      # the whole project: a change can break the types of a file that is not staged
+      run: mise exec -- uv run --locked ty check
+    - name: staged secrets
       run: mise exec -- betterleaks git --pre-commit --staged --redact --no-banner
     - name: agent files
       run: mise exec -- agnix --strict .
+    - name: typos
+      run: mise exec -- typos --force-exclude {staged_files}
+    - name: markdown
+      glob: "*.md"
+      run: mise exec -- rumdl check {staged_files}
+    - name: jactionlint
+      glob: ".github/workflows/*.{yml,yaml}"
+      # no shellcheck: GitHub's runners have it and developers may not, and the results would differ
+      run: mise exec -- jactionlint --shellcheck= {staged_files}
     - name: github workflows
       glob: ".github/workflows/*.{yml,yaml}"
-      run: uv run --locked check-jsonschema --builtin-schema vendor.github-workflows {staged_files}
+      run: mise exec -- uv run --locked check-jsonschema --builtin-schema vendor.github-workflows {staged_files}
+    - name: renovate config
+      glob: "renovate.json"
+      run: mise exec -- uv run --locked check-jsonschema --builtin-schema vendor.renovate {staged_files}
 
 commit-msg:
   jobs:
     - name: commitlint
       run: mise exec -- npx --no -- commitlint --edit {1}
 
+# Whole-project checks that need no network. Known vulnerabilities are checked in CI: `mise run check:deps`.
 pre-push:
   parallel: true
   jobs:
-    - name: ty
-      run: uv run --locked ty check
     - name: pytest
-      run: uv run --locked pytest
+      run: mise exec -- uv run --locked pytest
     - name: deptry
-      run: uv run --locked deptry .
+      run: mise exec -- uv run --locked deptry .
     - name: easement
       # inside the project's virtualenv, so scip-python resolves installed packages
-      run: uv run --locked -- mise exec -- easement check
-    - name: osv-scanner
-      run: mise exec -- osv-scanner scan source -r .
+      run: mise exec -- uv run --locked -- mise exec -- easement check
+    - name: secrets in history
+      run: mise exec -- betterleaks git --redact --no-banner
