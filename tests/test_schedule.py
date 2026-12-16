@@ -20,7 +20,10 @@ TWO_TIMES = '[schedule]\ntimes = ["08:05", "19:30"]\n'
 
 @dataclass
 class FakeSystem:
-    """A home folder, and the launchd and systemd of its owner. `broken` makes the commands that start entries fail."""
+    """A home folder, and the launchd and systemd of its owner. `broken` makes the commands that start entries fail.
+
+    `stopping` is how many seconds launchd takes to stop a run that is going when its agent is unloaded.
+    """
 
     home: Path
     platform: str
@@ -28,9 +31,17 @@ class FakeSystem:
     loaded: set[str] = field(default_factory=set)
     calls: list[list[str]] = field(default_factory=list)
     broken: bool = False
+    stopping: float = 0
 
     def machine(self) -> Machine:
-        return Machine(self.platform, self.home, 501, self.search_path, self.call)
+        return Machine(
+            self.platform, self.home, 501, self.search_path, self.call, self.sleep
+        )
+
+    def sleep(self, seconds: float) -> None:
+        self.stopping -= seconds
+        if self.stopping <= 0:
+            self.loaded.clear()
 
     def call(self, command: list[str]) -> subprocess.CompletedProcess[str]:
         self.calls.append(command)
@@ -46,6 +57,8 @@ class FakeSystem:
                     return False
                 self.loaded.add(label)
                 return True
+            case ["bootout", target] if self.stopping > 0:
+                return False
             case ["bootout", target]:
                 self.loaded.remove(target.removeprefix("gui/501/"))
                 return True
@@ -160,6 +173,52 @@ def test_install_again_replaces_the_agent_with_the_new_times(
         {"Hour": 18, "Minute": 0},
     ]
     assert mac.loaded == {agent.stem}
+
+
+@posix_only
+def test_install_and_uninstall_wait_for_a_run_that_is_going_to_stop(
+    mac: FakeSystem, unusual: Path
+) -> None:
+    mac.schedule("install", unusual)
+
+    mac.stopping = 15
+    assert mac.schedule("install", unusual) == 0
+    assert len(mac.loaded) == 1
+
+    mac.stopping = 15
+    assert mac.schedule("uninstall", unusual) == 0
+    assert mac.loaded == set()
+    assert mac.files(AGENTS) == []
+
+
+@posix_only
+def test_uninstall_keeps_the_agent_when_launchd_does_not_let_go_of_it(
+    mac: FakeSystem, unusual: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mac.schedule("install", unusual)
+    mac.stopping = 1000
+
+    assert mac.schedule("uninstall", unusual) == 1
+
+    assert "no luck" in capsys.readouterr().err
+    assert len(mac.files(AGENTS)) == 1
+
+
+@posix_only
+def test_install_again_on_linux_does_not_make_up_for_times_before_it(
+    tmp_path: Path, bin_folder: Path, unusual: Path
+) -> None:
+    linux = system(tmp_path, "linux", bin_folder)
+    linux.schedule("install", unusual)
+    [_, timer] = linux.files(UNITS)
+    # systemd keeps the time of the last run here and starts whatever was due since.
+    stamp = linux.home / ".local/share/systemd/timers" / f"stamp-{timer.name}"
+    stamp.parent.mkdir(parents=True)
+    stamp.touch()
+
+    assert linux.schedule("install", unusual) == 0
+
+    assert not stamp.exists()
 
 
 @pytest.fixture
@@ -340,14 +399,18 @@ def test_install_refuses_a_workspace_that_could_not_run(
 
 
 @posix_only
-@pytest.mark.parametrize("folder", ["Desktop", "Documents"])
+@pytest.mark.parametrize(
+    ("typed", "folder"),
+    [("Desktop", "Desktop"), ("Documents", "Documents"), ("desktop", "Desktop")],
+)
 def test_init_and_install_on_macos_warn_about_a_folder_launchd_cannot_reach(
     mac: FakeSystem,
     workspace_folder: Path,
+    typed: str,
     folder: str,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    inside = mac.home / folder / "search"
+    inside = mac.home / typed / "search"
     shutil.copytree(workspace_folder, inside)
 
     assert main(["init", str(inside)], machine=mac.machine()) == 0

@@ -59,7 +59,7 @@ rules:
     may_depend_on: [lock, batches, evaluation, evaluator, posts, hard_conditions, duplicates, digest, telegram, store, adapters, original_vacancy, source_config, workspace, models]
     because: Python drives the run (ADR 0003), and only the pipeline knows the order of its steps.
   schedule:
-    may_depend_on: []
+    may_depend_on: [workspace]
   lock:
     may_depend_on: []
   batches:

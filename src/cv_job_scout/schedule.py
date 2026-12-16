@@ -6,13 +6,16 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-# What a scheduled run prints, and why it could not start.
-SCHEDULE_LOG = Path("logs", "schedule.log")
+from cv_job_scout.workspace import LOG_FILE, SCHEDULE_LOG
+
+# Seconds launchd has to stop a run that is going. It kills one that takes longer than 20.
+STOP_TIMEOUT = 30
 
 
 class ScheduleError(Exception):
@@ -36,6 +39,7 @@ class Machine:
     # The PATH of the shell that the command was started from.
     search_path: str
     call: Callable[[list[str]], subprocess.CompletedProcess[str]] = call
+    sleep: Callable[[float], None] = time.sleep
 
 
 def this_machine() -> Machine:
@@ -71,7 +75,9 @@ def unreachable_folder_warning(machine: Machine, workspace: Path) -> str | None:
     if machine.platform != "darwin":
         return None
     for name in ("Desktop", "Documents"):
-        if workspace.is_relative_to(machine.home / name):
+        # macOS takes ~/desktop for the same folder.
+        protected = Path(str(machine.home / name).casefold())
+        if Path(str(workspace).casefold()).is_relative_to(protected):
             return (
                 f"Warning: the workspace is under ~/{name}, which macOS does not let scheduled runs read. "
                 "Move it, for example to ~/cv-job-scout, before you schedule it."
@@ -99,7 +105,7 @@ class Launchd:
         return f"gui/{self.machine.uid}"
 
     def install(self, times: list[str]) -> str:
-        command, search_path = run_command(self.machine, self.workspace)
+        command, search_path = scheduled_command(self.machine, self.workspace)
         log = str(make_log_folder(self.workspace))
         plist = plistlib.dumps(
             {
@@ -116,7 +122,9 @@ class Launchd:
         self.unload()
         self.agent.parent.mkdir(parents=True, exist_ok=True)
         self.agent.write_bytes(plist)
-        succeed(self.machine, ["launchctl", "bootstrap", self.domain, str(self.agent)])
+        check_call(
+            self.machine, ["launchctl", "bootstrap", self.domain, str(self.agent)]
+        )
         return f"Installed: {self.agent}\nRuns at: {', '.join(times)}"
 
     def uninstall(self) -> str:
@@ -137,7 +145,7 @@ class Launchd:
         return status_text(self.agent, times, active=self.is_loaded())
 
     def is_loaded(self) -> bool:
-        return succeeds(
+        return exits_with_zero(
             self.machine, ["launchctl", "print", f"{self.domain}/{self.label}"]
         )
 
@@ -145,8 +153,16 @@ class Launchd:
         """Returns whether there was anything to unload. A run that is going is stopped."""
         if not self.is_loaded():
             return False
-        succeed(self.machine, ["launchctl", "bootout", f"{self.domain}/{self.label}"])
-        return True
+        completed = start(
+            self.machine, ["launchctl", "bootout", f"{self.domain}/{self.label}"]
+        )
+        # With a run going, bootout may return, even with an error, before the run has stopped.
+        for _ in range(STOP_TIMEOUT):
+            if not self.is_loaded():
+                return True
+            self.machine.sleep(1)
+        reason = (completed.stderr or completed.stdout).strip()
+        raise ScheduleError(f"launchd has not unloaded {self.label}: {reason}")
 
 
 @dataclass(frozen=True)
@@ -168,8 +184,14 @@ class Systemd:
         units = self.machine.home / ".config" / "systemd" / "user"
         return units / f"{entry_name(self.workspace)}.{kind}"
 
+    @property
+    def stamp(self) -> Path:
+        """Where systemd keeps the time of the last run, to start the runs missed since."""
+        timers = self.machine.home / ".local" / "share" / "systemd" / "timers"
+        return timers / f"stamp-{self.timer.name}"
+
     def install(self, times: list[str]) -> str:
-        command, search_path = run_command(self.machine, self.workspace)
+        command, search_path = scheduled_command(self.machine, self.workspace)
         log = make_log_folder(self.workspace)
         self.service.parent.mkdir(parents=True, exist_ok=True)
         self.service.write_text(
@@ -178,6 +200,8 @@ class Systemd:
         self.timer.write_text(timer_unit(self.workspace, times), encoding="utf-8")
         self.systemctl("daemon-reload")
         self.systemctl("enable", self.timer.name)
+        # Without this, a new time that has already passed today would start a run at once.
+        self.stamp.unlink(missing_ok=True)
         # Not `enable --now`: a timer that is already going would keep its old times.
         self.systemctl("restart", self.timer.name)
         return (
@@ -192,6 +216,7 @@ class Systemd:
             self.systemctl("disable", "--now", self.timer.name)
         self.timer.unlink(missing_ok=True)
         self.service.unlink(missing_ok=True)
+        self.stamp.unlink(missing_ok=True)
         self.systemctl("daemon-reload")
         return f"Removed: {self.timer}"
 
@@ -203,13 +228,13 @@ class Systemd:
             for line in self.timer.read_text(encoding="utf-8").splitlines()
             if line.startswith(ON_CALENDAR)
         ]
-        active = succeeds(
+        active = exits_with_zero(
             self.machine, ["systemctl", "--user", "is-active", self.timer.name]
         )
         return status_text(self.timer, times, active=active)
 
     def systemctl(self, *arguments: str) -> None:
-        succeed(self.machine, ["systemctl", "--user", *arguments])
+        check_call(self.machine, ["systemctl", "--user", *arguments])
 
 
 ON_CALENDAR = "OnCalendar=*-*-* "
@@ -286,7 +311,7 @@ Nothing is installed yet: on Windows you add the runs to Task Scheduler yourself
 {commands}
 3. To check the result, run a task now:
    schtasks /Run /TN "{name} {times[0].replace(":", "")}"
-A run that fails says why in {self.workspace / "logs"}.
+A run that fails writes why to {self.workspace / LOG_FILE}.
 If you change the times, delete the old tasks in Task Scheduler (taskschd.msc) first."""
 
     def uninstall(self) -> str:
@@ -302,11 +327,11 @@ If you change the times, delete the old tasks in Task Scheduler (taskschd.msc) f
 
 def entry_name(workspace: Path) -> str:
     """The same for the same absolute path, so that each workspace has entries of its own."""
-    digest = hashlib.sha256(str(workspace).encode()).hexdigest()
-    return f"cv-job-scout.{digest[:8]}"
+    path_hash = hashlib.sha256(str(workspace).encode()).hexdigest()
+    return f"cv-job-scout.{path_hash[:8]}"
 
 
-def run_command(machine: Machine, workspace: Path) -> tuple[list[str], str]:
+def scheduled_command(machine: Machine, workspace: Path) -> tuple[list[str], str]:
     """The command that runs the workspace, and the PATH it needs: the scheduler's own one has neither `claude` nor
     what `claude` starts, such as node.
     """
@@ -340,7 +365,7 @@ def status_text(entry: Path, times: list[str], *, active: bool) -> str:
     return f"Installed: {entry}\nRuns at: {', '.join(times)}\nActive: {state}"
 
 
-def succeed(machine: Machine, command: list[str]) -> None:
+def check_call(machine: Machine, command: list[str]) -> None:
     """Run the command. Raises ScheduleError when it fails."""
     completed = start(machine, command)
     if completed.returncode != 0:
@@ -350,7 +375,7 @@ def succeed(machine: Machine, command: list[str]) -> None:
         )
 
 
-def succeeds(machine: Machine, command: list[str]) -> bool:
+def exits_with_zero(machine: Machine, command: list[str]) -> bool:
     return start(machine, command).returncode == 0
 
 

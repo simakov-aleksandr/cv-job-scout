@@ -19,6 +19,8 @@ SOURCES_FILE = "sources.toml"
 RESUMES_DIR = "resumes"
 ENV_FILE = ".env"
 LOG_FILE = Path("logs", "cv-job-scout.log")
+# What the system's scheduler captures of a run's output.
+SCHEDULE_LOG = Path("logs", "schedule.log")
 TEMPLATES = (SETTINGS_FILE, PROFILE_FILE, SOURCES_FILE)
 
 
