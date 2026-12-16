@@ -4,7 +4,7 @@ import argparse
 import sys
 import traceback
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -13,6 +13,7 @@ from cv_job_scout.evaluator import ClaudeEvaluator, Evaluator
 from cv_job_scout.lock import RunInProgressError
 from cv_job_scout.metrics import render_stats
 from cv_job_scout.pipeline import run
+from cv_job_scout.rescore import rescore
 from cv_job_scout.sources.adding import NotAddedError, add_source
 from cv_job_scout.store import open_store
 from cv_job_scout.telegram import (
@@ -39,6 +40,8 @@ DEFAULT_WORKSPACE = Path("~/cv-job-scout")
 HTTP_TIMEOUT = 30
 # Most characters of the reason in a failure message: the log has the rest.
 FAILURE_MESSAGE_LENGTH = 500
+# The furthest `rescore` looks back: a century, so that the date it starts from exists.
+MAX_RESCORE_DAYS = 36_500
 
 
 def main(
@@ -57,6 +60,8 @@ def main(
     folder = args.workspace.expanduser().resolve()
     if args.command == "validate":
         return validate_command(folder)
+    if args.command == "rescore":
+        return rescore_command(folder, args.days, now())
     if args.command == "stats":
         return stats_command(folder, args.runs)
     with http or httpx.Client(timeout=HTTP_TIMEOUT) as client:
@@ -99,6 +104,17 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--no-send", action="store_true", help="only archive the digest in digests/"
     )
+    rescore = commands.add_parser(
+        "rescore",
+        help="after you change the candidate profile, give the vacancies dropped lately another chance in the next run",
+    )
+    rescore.add_argument(
+        "--days",
+        type=day_count,
+        default=7,
+        help="how many days back a vacancy may have been first found; default: %(default)s",
+    )
+    add_workspace_option(rescore)
     validate = commands.add_parser(
         "validate",
         help="check the settings, the candidate profile, the sources and the resumes",
@@ -151,6 +167,12 @@ def positive_number(value: str) -> int:
     if not value.isdecimal() or not (number := int(value)):
         raise argparse.ArgumentTypeError("must be a positive whole number")
     return number
+
+
+def day_count(value: str) -> int:
+    if (days := positive_number(value)) > MAX_RESCORE_DAYS:
+        raise argparse.ArgumentTypeError(f"must be at most {MAX_RESCORE_DAYS}")
+    return days
 
 
 def add_workspace_option(command: argparse.ArgumentParser) -> None:
@@ -230,6 +252,22 @@ def run_command(
         log_failure(folder, f"failed: {failure}", now())
     print(f"Digest: {result.digest_file}")
     return 1 if result.failures else 0
+
+
+def rescore_command(folder: Path, days: int, now: datetime) -> int:
+    try:
+        moved = rescore(load_workspace(folder), now - timedelta(days=days), now)
+    except WorkspaceError as error:
+        print(error, file=sys.stderr)
+        return 2
+    except RunInProgressError as error:
+        print(f"Not started: {error}", file=sys.stderr)
+        return 2
+    print(
+        f"Carried over to the next run: {moved['filtered']} dropped by a hard condition, "
+        f"{moved['triaged_out']} by triage"
+    )
+    return 0
 
 
 def report_failed_run(
