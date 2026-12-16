@@ -23,6 +23,8 @@ BoardAdapter = Literal[
 
 AggregatorAdapter = Literal["hn", "remotive", "himalayas"]
 
+CHANNEL_NAME = r"^[A-Za-z][A-Za-z0-9_]{3,31}$"
+
 
 class Board(BaseModel):
     """One employer's board on an ATS, polled through what the ATS publishes."""
@@ -72,19 +74,36 @@ class Aggregator(BaseModel):
         return self
 
 
-type Source = Board | Aggregator
+class TelegramChannel(BaseModel):
+    """A public channel, read through its web preview. Its posts are turned into vacancies by a model."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # As in t.me/<channel>.
+    channel: str = Field(pattern=CHANNEL_NAME)
+    enabled: bool = True
+
+    @property
+    def name(self) -> str:
+        # Telegram does not tell the case apart.
+        return f"telegram:{self.channel.lower()}"
+
+
+# The sources that list vacancies themselves. A Telegram channel gives posts.
+type VacancySource = Board | Aggregator
 
 
 class Sources(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    # Named after their TOML tables: [[board]], [[aggregator]].
+    # Named after their TOML tables: [[board]], [[aggregator]], [[telegram]].
     board: list[Board] = []
     aggregator: list[Aggregator] = []
+    telegram: list[TelegramChannel] = []
 
-    @field_validator("board", "aggregator")
+    @field_validator("board", "aggregator", "telegram")
     @classmethod
-    def each_source_is_listed_once[T: (Board, Aggregator)](
+    def each_source_is_listed_once[T: (Board, Aggregator, TelegramChannel)](
         cls, sources: list[T]
     ) -> list[T]:
         check_listed_once([source.name for source in sources])

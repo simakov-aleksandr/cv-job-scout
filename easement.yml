@@ -5,6 +5,8 @@ version: 1
 components:
   cli: { in: src/cv_job_scout/cli.py }
   pipeline: { in: src/cv_job_scout/pipeline.py }
+  # turns a parsed Telegram post into vacancies
+  posts: { in: src/cv_job_scout/posts.py }
   evaluation: { in: src/cv_job_scout/evaluation.py }
   evaluator: { in: src/cv_job_scout/evaluator.py }
   hard_conditions: { in: src/cv_job_scout/hard_conditions.py }
@@ -15,6 +17,8 @@ components:
   store: { in: src/cv_job_scout/store.py }
   adding: { in: src/cv_job_scout/sources/adding.py }
   board_links: { in: src/cv_job_scout/sources/board_links.py }
+  vacancy_links: { in: src/cv_job_scout/sources/vacancy_links.py }
+  original_vacancy: { in: src/cv_job_scout/sources/original_vacancy.py }
   # picks the adapter for a source
   adapters: { in: src/cv_job_scout/sources/adapters.py }
   ashby: { in: src/cv_job_scout/sources/ashby.py }
@@ -32,6 +36,8 @@ components:
   hn: { in: src/cv_job_scout/sources/hn.py }
   remotive: { in: src/cv_job_scout/sources/remotive.py }
   himalayas: { in: src/cv_job_scout/sources/himalayas.py }
+  telegram_channel: { in: src/cv_job_scout/sources/telegram_channel.py }
+  job_posting: { in: src/cv_job_scout/sources/job_posting.py }
   deadline: { in: src/cv_job_scout/sources/deadline.py }
   board_fields: { in: src/cv_job_scout/sources/board_fields.py }
   xml_feed: { in: src/cv_job_scout/sources/xml_feed.py }
@@ -47,8 +53,10 @@ rules:
   cli:
     may_depend_on: [pipeline, evaluator, telegram, adding, workspace]
   pipeline:
-    may_depend_on: [evaluation, evaluator, hard_conditions, duplicates, digest, telegram, store, adapters, source_config, workspace, models]
+    may_depend_on: [evaluation, evaluator, posts, hard_conditions, duplicates, digest, telegram, store, adapters, original_vacancy, source_config, workspace, models]
     because: Python drives the run (ADR 0003), and only the pipeline knows the order of its steps.
+  posts:
+    may_depend_on: [adapters, original_vacancy, vacancy_links, models]
   evaluation:
     may_depend_on: [evaluator, workspace, models, validation]
   evaluator:
@@ -71,8 +79,12 @@ rules:
     may_depend_on: [adapters, board_links, source_config, workspace]
   board_links:
     may_depend_on: [source_config]
+  vacancy_links:
+    may_depend_on: [board_links, source_config]
+  original_vacancy:
+    may_depend_on: [adapters, board_links, vacancy_links, source_config, models]
   adapters:
-    may_depend_on: [ashby, greenhouse, lever, workable, recruitee, teamtailor, personio, rippling, freshteam, bamboohr, breezy, gem, hn, remotive, himalayas, deadline, source_config, models]
+    may_depend_on: [ashby, greenhouse, lever, workable, recruitee, teamtailor, personio, rippling, freshteam, bamboohr, breezy, gem, hn, remotive, himalayas, telegram_channel, job_posting, deadline, source_config, models]
   ashby:
     may_depend_on: [html_text, source_config, models]
   greenhouse:
@@ -94,7 +106,7 @@ rules:
   bamboohr:
     may_depend_on: [board_fields, html_text, source_config, models]
   breezy:
-    may_depend_on: [board_fields, html_text, source_config, models]
+    may_depend_on: [job_posting, board_fields, html_text, source_config, models]
   gem:
     may_depend_on: [board_fields, html_text, source_config, models]
   hn:
@@ -103,6 +115,10 @@ rules:
     may_depend_on: [html_text, source_config, models]
   himalayas:
     may_depend_on: [board_fields, html_text, source_config, models]
+  telegram_channel:
+    may_depend_on: [vacancy_links, source_config, models]
+  job_posting:
+    may_depend_on: [board_fields, html_text, models]
   deadline:
     may_depend_on: []
   board_fields:

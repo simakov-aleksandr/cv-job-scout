@@ -8,6 +8,7 @@ class ModelSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    posts: str = Field(default="haiku", min_length=1)
     triage: str = Field(default="haiku", min_length=1)
     score: str = Field(default="sonnet", min_length=1)
 
@@ -23,7 +24,7 @@ class DigestSettings(BaseModel):
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    # Vacancies per model call.
+    # Vacancies, or Telegram posts, per model call.
     batch_size: int = Field(default=10, gt=0)
     # Seconds to read one source, with all the requests it takes. Some boards need a request per vacancy.
     source_timeout: float = Field(default=600, gt=0, allow_inf_nan=False)

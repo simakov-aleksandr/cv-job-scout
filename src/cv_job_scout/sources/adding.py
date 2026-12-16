@@ -1,4 +1,4 @@
-"""`sources add`: from a URL to a checked `[[board]]` table in the workspace's `sources.toml`."""
+"""`sources add`: from a URL to a checked `[[board]]` or `[[telegram]]` table in the workspace's `sources.toml`."""
 
 import json
 import re
@@ -10,18 +10,78 @@ import httpx
 from pydantic import ValidationError
 
 from cv_job_scout.sources import adapters
-from cv_job_scout.sources.board_links import BoardLink, RecruiteeSite, board_link
-from cv_job_scout.sources.config import Board, Sources
+from cv_job_scout.sources.board_links import (
+    BoardLink,
+    RecruiteeSite,
+    board_link,
+    company_of_slug,
+)
+from cv_job_scout.sources.config import Board, Sources, TelegramChannel
 from cv_job_scout.workspace import SOURCES_FILE, WorkspaceError, load_sources
 
 PENDING_HINT = "If the company has no board on a supported ATS, add it to sources-pending.md with this link."
-BOARD_HEADER = re.compile(r"[ \t]*\[\[[ \t]*board[ \t]*\]\]")
-# First parts of a careers site's host that do not name the company: careers.acme.com.
-CAREERS_SUBDOMAINS = frozenset({"www", "career", "careers", "job", "jobs", "work"})
+# One t.me link in its forms: the channel, its preview, or a post of either.
+CHANNEL_URL = re.compile(
+    r"(?:https?://)?(?:www\.)?(?:t|telegram)\.me/(?:s/)?([a-z][a-z0-9_]{3,31})(?:/\d+)?/?(?:[?#].*)?",
+    re.IGNORECASE,
+)
+TELEGRAM_URL = re.compile(
+    r"(?:https?://)?(?:www\.)?(?:t|telegram)\.me(?:/.*)?", re.IGNORECASE
+)
 
 
 class NotAddedError(Exception):
-    """The board was not added. The message says why and what to do."""
+    """The source was not added. The message says why and what to do."""
+
+
+def add_source(
+    folder: Path, http: httpx.Client, url: str, company: str | None, *, force: bool
+) -> str:
+    """Add the board or the Telegram channel to the workspace, as `add_board` does."""
+    url = url.strip()
+    if not TELEGRAM_URL.fullmatch(url):
+        return add_board(folder, http, url, company, force=force)
+    match = CHANNEL_URL.fullmatch(url)
+    if match is None:
+        raise NotAddedError(
+            f"{url}: not a link to a public channel, such as https://t.me/<channel>."
+        )
+    if company is not None:
+        raise NotAddedError("--company is for boards: a channel has many employers.")
+    return add_channel(folder, http, TelegramChannel(channel=match[1]), force=force)
+
+
+def add_channel(
+    folder: Path, http: httpx.Client, channel: TelegramChannel, *, force: bool
+) -> str:
+    settings, sources = load_sources(folder)
+    path = folder / SOURCES_FILE
+    for index, present in enumerate(sources.telegram):
+        if present.name == channel.name:
+            where = table_location(path, "telegram", index, len(sources.telegram))
+            return already_there(present, where)
+    try:
+        count = len(adapters.fetch_posts(http, channel, settings.source_timeout))
+    except adapters.SourceError as error:
+        outcome, answered = str(error), False
+    else:
+        outcome = "1 post" if count == 1 else f"{count or 'no'} posts"
+        answered = count > 0
+    if not answered and not force:
+        raise NotAddedError(
+            f"{channel.name}: {outcome}. Nothing is written, --force adds the channel anyway."
+        )
+    append_table(
+        path,
+        "telegram",
+        f"[[telegram]]\nchannel = {toml_string(channel.channel)}\n",
+    )
+    return f"Added {channel.name}, {outcome}: {path}"
+
+
+def already_there(present: Board | TelegramChannel, where: str) -> str:
+    state = "" if present.enabled else ", disabled"
+    return f"{present.name} is already there{state}: {where}"
 
 
 def add_board(
@@ -52,14 +112,13 @@ def add_board(
     )
     for index, present in enumerate(sources.board):
         if present.name.lower() == board.name.lower():
-            where = board_location(path, index, len(sources.board))
+            where = table_location(path, "board", index, len(sources.board))
             if present.eu != board.eu:
                 raise NotAddedError(
                     f"{board.name}: {where} has a board of this name on the other Lever instance, "
                     "and only one of them can be listed."
                 )
-            state = "" if present.enabled else ", disabled"
-            return f"{present.name} is already there{state}: {where}"
+            return already_there(present, where)
     probe = probe_board(http, board, timeout)
     if link.is_guess and not probe.answered:
         raise NotAddedError(
@@ -71,7 +130,7 @@ def add_board(
         )
     if probe.answered and company is None:
         board = named_by_its_api(http, board, timeout)
-    append_board(path, board)
+    append_table(path, "board", board_table(board))
     return f"Added {board.name} ({board.company}), {probe.outcome}: {path}"
 
 
@@ -115,39 +174,27 @@ def named_by_its_api(http: httpx.Client, board: Board, timeout: float) -> Board:
     return board.model_copy(update={"company": company}) if company else board
 
 
-def company_of_slug(link: BoardLink) -> str:
-    """A name made of the slug: "social-discovery" is "Social Discovery". Teamtailor's slug is a whole host."""
-    name = link.slug
-    if link.adapter == "teamtailor":
-        labels = name.split(".")
-        name = labels[1] if labels[0] in CAREERS_SUBDOMAINS else labels[0]
-    name = re.sub(r"[-_\s]+", " ", name).strip() or link.slug
-    # A slug with capitals is already spelled as the company wants: "AIFund".
-    return name.title() if name.islower() else name
-
-
-def board_location(path: Path, index: int, count: int) -> str:
-    """The file and, unless the tables are written in some unusual way, the line of its board number `index`."""
+def table_location(path: Path, kind: str, index: int, count: int) -> str:
+    """The file and, unless the tables are written in some unusual way, the line of the table number `index` of its kind."""
+    header = re.compile(rf"[ \t]*\[\[[ \t]*{kind}[ \t]*\]\]")
     lines = [
         number
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if BOARD_HEADER.match(line)
+        if header.match(line)
     ]
     return f"{path}:{lines[index]}" if len(lines) == count else str(path)
 
 
-def append_board(path: Path, board: Board) -> None:
-    """Write the board's table after everything the file has, which stays as it is, byte for byte."""
+def append_table(path: Path, kind: str, table: str) -> None:
+    """Write the table after everything the file has, which stays as it is, byte for byte."""
     text = path.read_text(encoding="utf-8")
-    addition = (
-        f"{'' if not text or text.endswith('\n') else '\n'}\n{board_table(board)}"
-    )
+    addition = f"{'' if not text or text.endswith('\n') else '\n'}\n{table}"
     try:
         Sources.model_validate(tomllib.loads(text + addition))
     except (tomllib.TOMLDecodeError, ValidationError) as error:
         raise WorkspaceError(
             [
-                f"{SOURCES_FILE}: a [[board]] table cannot be added at its end ({error}). Add it by hand:\n{board_table(board)}"
+                f"{SOURCES_FILE}: a [[{kind}]] table cannot be added at its end ({error}). Add it by hand:\n{table}"
             ]
         ) from error
     with path.open("a", encoding="utf-8") as file:

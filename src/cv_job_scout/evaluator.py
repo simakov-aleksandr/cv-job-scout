@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-Stage = Literal["triage", "score"]
+Stage = Literal["posts", "triage", "score"]
 
 
 @dataclass(frozen=True)
@@ -20,7 +20,7 @@ class ModelCall:
     system_prompt_file: Path
     # JSON Schema the answer must match.
     schema: dict[str, Any]
-    # The vacancies, as JSON.
+    # The vacancies or the posts, as JSON.
     batch: str
 
 

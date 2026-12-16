@@ -66,6 +66,8 @@ TEAMTAILOR_PATH = re.compile(
 )
 # Recruitee: /o/<vacancy>, /l/<language>/o/<vacancy>.
 RECRUITEE_PATH = re.compile(r"(?:/l/[^/]+)?/o/[^/]+(?:/.*)?")
+# First parts of a careers site's host that do not name the company: careers.acme.com.
+CAREERS_SUBDOMAINS = frozenset({"www", "career", "careers", "job", "jobs", "work"})
 
 
 def board_link(url: str) -> BoardLink | RecruiteeSite | None:
@@ -122,3 +124,14 @@ def is_not_of_an_ats(host: str) -> bool:
     return "." in host and not any(
         host == domain or host.endswith(f".{domain}") for domain in ats_domains
     )
+
+
+def company_of_slug(link: BoardLink) -> str:
+    """A name made of the slug: "social-discovery" is "Social Discovery". Teamtailor's slug is a whole host."""
+    name = link.slug
+    if link.adapter == "teamtailor":
+        labels = name.split(".")
+        name = labels[1] if labels[0] in CAREERS_SUBDOMAINS else labels[0]
+    name = re.sub(r"[-_\s]+", " ", name).strip() or link.slug
+    # A slug with capitals is already spelled as the company wants: "AIFund".
+    return name.title() if name.islower() else name

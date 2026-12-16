@@ -28,9 +28,7 @@ def failed_condition(
 ) -> HardCondition | None:
     """The first hard condition the vacancy breaks, or None if it goes on to triage."""
     conditions = profile.hard_conditions
-    max_age = conditions.max_age_days
-    published = vacancy.published_at
-    if max_age and published and now - published > timedelta(days=max_age):
+    if is_too_old(vacancy.published_at, conditions, now):
         return "max_age_days"
     if vacancy.salary and is_below_floor(vacancy.salary, profile):
         return "min_salary"
@@ -46,6 +44,13 @@ def failed_condition(
     if has_unaccepted_workplace(vacancy, conditions.workplace_types):
         return "workplace_types"
     return None
+
+
+def is_too_old(
+    published: datetime | None, conditions: HardConditions, now: datetime
+) -> bool:
+    max_age = conditions.max_age_days
+    return bool(max_age and published and now - published > timedelta(days=max_age))
 
 
 def failed_title_condition(
