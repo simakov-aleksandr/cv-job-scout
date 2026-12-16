@@ -24,6 +24,10 @@ pre-commit:
     - name: markdown
       glob: "*.md"
       run: mise exec -- rumdl check {staged_files}
+    - name: jactionlint
+      glob: ".github/workflows/*.{yml,yaml}"
+      # no shellcheck: GitHub's runners have it and developers may not, and the results would differ
+      run: mise exec -- jactionlint --shellcheck= {staged_files}
     - name: github workflows
       glob: ".github/workflows/*.{yml,yaml}"
       run: mise exec -- uv run --locked check-jsonschema --builtin-schema vendor.github-workflows {staged_files}
