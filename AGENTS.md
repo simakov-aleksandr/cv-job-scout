@@ -21,3 +21,5 @@ After a change, run `mise run check`; it must pass. It runs the commit and push 
 After a change to dependencies, also run `mise run check:deps`. It needs the network.
 
 `mise run fix` applies Ruff's safe fixes. Nothing else is fixed automatically.
+
+Never disable a lint rule or skip a hook to get a change through. An exception needs the maintainer's decision. It names one path and one rule and gives the reason. One for a vulnerability also has an `ignoreUntil` date.
