@@ -1,15 +1,25 @@
 """Domain types the modules pass to each other."""
 
 from collections import Counter
+from collections.abc import Iterable
 from typing import Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    model_validator,
+)
+
+from cv_job_scout.usage import ModelUsage, sum_by_model
 
 # The statuses are the run's queue (ADR 0003): a run picks up what earlier runs left in `new`, `carried_over`
 # or `triaged`. The others are final, short of a relisting or a rescore.
 VacancyStatus = Literal[
     "new",
-    # Left over the cap of an earlier run.
+    # Left over the cap of an earlier run, or dropped and then rescored.
     "carried_over",
     # Found by the source's first poll without a publication date, so there is no telling how old it is.
     "baseline",
@@ -254,6 +264,44 @@ class ScoredVacancy(BaseModel):
 RunStatus = Literal["running", "done", "failed", "abandoned"]
 
 
+class RunMetrics(BaseModel):
+    """What a run did with its vacancies and what it spent. It adds up while the run goes."""
+
+    # Vacancies that joined the queue: found for the first time, or changed since they were dropped.
+    collected: int = 0
+    # By the hard condition that dropped them. Those left by earlier runs are checked too.
+    filtered: Counter[HardCondition] = Field(default_factory=Counter)
+    # Everything triage decided on: duplicates, rejected and passed.
+    triaged: int = 0
+    duplicates: int = 0
+    # By the id of the rejection reason.
+    rejected: Counter[str] = Field(default_factory=Counter)
+    passed: int = 0
+    scored: int = 0
+    # Listed in the digest.
+    notified: int = 0
+    # Added call by call, from several threads. Stored as one entry per model.
+    usage: list[ModelUsage] = []
+
+    @property
+    def tokens(self) -> int:
+        return sum(usage.total for usage in self.usage)
+
+    @field_serializer("usage")
+    def one_entry_per_model(self, usage: list[ModelUsage]) -> list[ModelUsage]:
+        return sum_by_model(usage)
+
+    def add_triage(self, results: Iterable[TriageResult]) -> None:
+        for result in results:
+            self.triaged += 1
+            if result.status == "duplicate":
+                self.duplicates += 1
+            elif result.reason is not None:
+                self.rejected[result.reason] += 1
+            else:
+                self.passed += 1
+
+
 class Run(BaseModel):
     """One pass of the whole pipeline."""
 
@@ -263,3 +311,5 @@ class Run(BaseModel):
     started_at: AwareDatetime
     finished_at: AwareDatetime | None
     status: RunStatus
+    # None while the run is going, when it was killed, and for runs from before there were metrics.
+    metrics: RunMetrics | None = None

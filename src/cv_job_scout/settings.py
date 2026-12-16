@@ -37,6 +37,23 @@ class DigestSettings(BaseModel):
     max_items: int = Field(default=10, gt=0)
 
 
+class AlertSettings(BaseModel):
+    """When a run is unlike the ones before it enough to say so in the digest."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # Earlier runs a run is compared with.
+    window: int = Field(default=5, gt=0)
+    # Change of the share that passes triage against the window's average: 0.25 is 25 points.
+    pass_rate_change: float = Field(default=0.25, gt=0, le=1)
+    # Runs that triaged fewer vacancies are left out of the share.
+    min_triaged: int = Field(default=10, gt=0)
+    # Runs in a row with nothing in the digest.
+    empty_digest_runs: int = Field(default=3, gt=0)
+    # How many times the window's average tokens a run spends.
+    token_jump: float = Field(default=2.0, gt=1, allow_inf_nan=False)
+
+
 class ScheduleSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -65,4 +82,5 @@ class Settings(BaseModel):
     broken_after: int = Field(default=2, gt=0)
     models: ModelSettings = ModelSettings()
     digest: DigestSettings = DigestSettings()
+    alerts: AlertSettings = AlertSettings()
     schedule: ScheduleSettings = ScheduleSettings()

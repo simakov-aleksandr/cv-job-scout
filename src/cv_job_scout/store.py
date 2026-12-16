@@ -13,6 +13,7 @@ from cv_job_scout.models import (
     Post,
     PostOutcome,
     Run,
+    RunMetrics,
     RunStatus,
     ScoredVacancy,
     ScoreResult,
@@ -27,9 +28,11 @@ SINCE_LAST_DIGEST = (
     "run_id > (SELECT coalesce(max(id), 0) FROM runs WHERE status = 'done')"
 )
 
+QUEUED: frozenset[VacancyStatus] = frozenset({"new", "carried_over", "triaged"})
+
 # Vacancies that are written anew when a source lists them changed: queued, dropped and duplicates.
 REFRESHED: frozenset[VacancyStatus] = frozenset(
-    {"new", "carried_over", "triaged", "filtered", "triaged_out", "duplicate"}
+    {*QUEUED, "filtered", "triaged_out", "duplicate"}
 )
 
 # What a hard condition or triage may decide by, besides the publication date.
@@ -62,39 +65,46 @@ class Store:
         assert cursor.lastrowid is not None  # noqa: S101 - an INSERT always sets it
         return cursor.lastrowid
 
-    def finish_run(self, run_id: int, notified: list[str], now: datetime) -> None:
+    def finish_run(
+        self, run_id: int, notified: list[str], metrics: RunMetrics, now: datetime
+    ) -> None:
         """Close a run whose digest is archived. `notified` are the vacancies the digest lists."""
         with self._transaction():
             self._set_status("notified", notified)
-            self._close_run(run_id, "done", now)
+            self._close_run(run_id, "done", metrics, now)
 
-    def fail_run(self, run_id: int, now: datetime) -> None:
-        self._close_run(run_id, "failed", now)
+    def fail_run(self, run_id: int, metrics: RunMetrics, now: datetime) -> None:
+        self._close_run(run_id, "failed", metrics, now)
 
-    def _close_run(self, run_id: int, status: RunStatus, now: datetime) -> None:
+    def _close_run(
+        self, run_id: int, status: RunStatus, metrics: RunMetrics, now: datetime
+    ) -> None:
         self._connection.execute(
-            "UPDATE runs SET status = ?, finished_at = ? WHERE id = ?",
-            (status, now.isoformat(), run_id),
+            "UPDATE runs SET status = ?, finished_at = ?, metrics = ? WHERE id = ?",
+            (status, now.isoformat(), metrics.model_dump_json(), run_id),
         )
 
     def runs(self) -> list[Run]:
         """Every run, oldest first."""
         return [
-            Run.model_validate(dict(row))
+            Run.model_validate(
+                dict(row)
+                | {"metrics": json.loads(row["metrics"]) if row["metrics"] else None}
+            )
             for row in self._connection.execute("SELECT * FROM runs ORDER BY id")
         ]
 
     def add_poll(
         self, run_id: int, source: str, listed: list[Vacancy], now: datetime
-    ) -> None:
+    ) -> int:
         """Record a successful poll. New vacancies are added with the status they come with.
 
         A vacancy that is queued, dropped or a duplicate is written anew when its decision fields have changed.
-        A dropped one or a duplicate is also new again.
+        A dropped one or a duplicate is also new again. Returns how many vacancies joined the queue.
         """
         with self._transaction():
             self._add_source(run_id, source, len(listed))
-            self._add_listed(listed, now)
+            return self._add_listed(listed, now)
 
     def _add_source(self, run_id: int, source: str, fetched: int) -> None:
         self._connection.execute(
@@ -102,11 +112,12 @@ class Store:
             (run_id, source, fetched),
         )
 
-    def _add_listed(self, listed: Iterable[Vacancy], now: datetime) -> None:
+    def _add_listed(self, listed: Iterable[Vacancy], now: datetime) -> int:
         by_key: dict[str, Vacancy] = {}
         for vacancy in listed:
             # Of two entries with one key the first counts: the other would look like a change in every run.
             by_key.setdefault(vacancy.key, vacancy)
+        known = {key: self.vacancy(key) for key in by_key}
         self._connection.executemany(
             """
             INSERT INTO vacancies (key, source, url, company, title, roles, location, is_remote,
@@ -121,20 +132,24 @@ class Store:
                 for vacancy in by_key.values()
             ],
         )
+        joined = 0
         for vacancy in by_key.values():
-            stored = self.vacancy(vacancy.key)
+            stored = known[vacancy.key]
+            if stored is None:
+                joined += vacancy.status == "new"
             # Whatever source found it first. One that has closed meanwhile stays as it was decided.
-            if (
-                stored
-                and stored.status in REFRESHED
+            elif (
+                stored.status in REFRESHED
                 and vacancy.status != "closed"
                 and has_changed(stored, vacancy)
             ):
                 self._refresh(stored, vacancy)
+                joined += stored.status not in QUEUED
+        return joined
 
     def _refresh(self, stored: Vacancy, listed: Vacancy) -> None:
         """Replace what is stored with what the source lists now. A vacancy out of the queue goes back to triage."""
-        is_queued = stored.status in ("new", "carried_over", "triaged")
+        is_queued = stored.status in QUEUED
         published = [v.published_at for v in (stored, listed) if v.published_at]
         # A date that moved back or went missing is no news: the latest one known stays.
         fresh = listed.model_copy(
@@ -190,10 +205,10 @@ class Store:
 
     def add_parsed_post(
         self, run_id: int, post: Post, outcome: PostOutcome, now: datetime
-    ) -> None:
+    ) -> int:
         """Record a post with the vacancies it gave, as `add_poll` does."""
         with self._transaction():
-            self._add_listed(outcome.vacancies, now)
+            joined = self._add_listed(outcome.vacancies, now)
             self._connection.executemany(
                 "UPDATE vacancies SET last_listed_at = ? WHERE key = ?",
                 [(now.isoformat(), key) for key in outcome.seen],
@@ -202,6 +217,7 @@ class Store:
                 "UPDATE posts SET run_id = ?, unread_links = ? WHERE key = ?",
                 (run_id, outcome.unread_links, post.key),
             )
+        return joined
 
     def unread_links_since_last_digest(self) -> dict[str, int]:
         """How many links to vacancies could not be read, by channel."""
@@ -284,6 +300,22 @@ class Store:
         ).fetchall()
         return {row["key"] for row in rows}
 
+    def found_since(self, status: VacancyStatus, since: datetime) -> list[Vacancy]:
+        """The vacancies with the status that were first found since then."""
+        return self._vacancies(
+            "status = ? AND datetime(first_seen_at) >= datetime(?)",
+            status,
+            since.isoformat(),
+        )
+
+    def carry_over(self, keys: Iterable[str]) -> None:
+        """Put dropped vacancies back in the queue, ahead of the new ones."""
+        with self._transaction():
+            self._connection.executemany(
+                "UPDATE vacancies SET status = 'carried_over', hard_condition = NULL WHERE key = ?",
+                [(key,) for key in keys],
+            )
+
     def judged(self, listed_since: datetime) -> list[Vacancy]:
         """The vacancies a model judged or the candidate saw: the ones a new vacancy may be a duplicate of.
 
@@ -297,7 +329,7 @@ class Store:
         )
 
     def summaries(self) -> dict[str, str]:
-        """Triage's latest summary of each vacancy, by key. One that waits for triage again has none: it has changed."""
+        """Triage's latest summary of each vacancy, by key. One that waits for triage again has none: it or the candidate profile has changed."""
         rows = self._connection.execute(
             """
             SELECT key, triage_results.summary FROM triage_results JOIN vacancies USING (key)
