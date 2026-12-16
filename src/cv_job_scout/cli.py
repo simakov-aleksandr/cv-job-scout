@@ -11,8 +11,10 @@ import httpx
 
 from cv_job_scout.evaluator import ClaudeEvaluator, Evaluator
 from cv_job_scout.lock import RunInProgressError
+from cv_job_scout.metrics import render_stats
 from cv_job_scout.pipeline import run
 from cv_job_scout.sources.adding import NotAddedError, add_source
+from cv_job_scout.store import open_store
 from cv_job_scout.telegram import (
     MissingSecretsError,
     TelegramBot,
@@ -21,6 +23,7 @@ from cv_job_scout.telegram import (
     load_secrets,
 )
 from cv_job_scout.workspace import (
+    DB_FILE,
     ENV_FILE,
     LOG_FILE,
     WorkspaceError,
@@ -29,6 +32,8 @@ from cv_job_scout.workspace import (
     load_workspace,
 )
 
+# Runs `stats` shows unless told otherwise.
+DEFAULT_STATS_RUNS = 10
 DEFAULT_WORKSPACE = Path("~/cv-job-scout")
 # Seconds a source or Telegram has to answer.
 HTTP_TIMEOUT = 30
@@ -52,6 +57,8 @@ def main(
     folder = args.workspace.expanduser().resolve()
     if args.command == "validate":
         return validate_command(folder)
+    if args.command == "stats":
+        return stats_command(folder, args.runs)
     with http or httpx.Client(timeout=HTTP_TIMEOUT) as client:
         if args.command == "telegram":
             return telegram_test_command(folder, client)
@@ -97,6 +104,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="check the settings, the candidate profile, the sources and the resumes",
     )
     add_workspace_option(validate)
+    stats = commands.add_parser(
+        "stats",
+        help="show what the last runs found, dropped and spent",
+    )
+    stats.add_argument(
+        "--runs",
+        type=positive_number,
+        default=DEFAULT_STATS_RUNS,
+        metavar="N",
+        help=f"how many, the latest at the end; default: {DEFAULT_STATS_RUNS}",
+    )
+    add_workspace_option(stats)
     telegram = commands.add_parser("telegram", help="check the Telegram bot")
     test = telegram.add_subparsers(dest="action", required=True).add_parser(
         "test", help="send a test message to your chat"
@@ -128,6 +147,12 @@ def company_name(value: str) -> str:
     return name
 
 
+def positive_number(value: str) -> int:
+    if not value.isdecimal() or not (number := int(value)):
+        raise argparse.ArgumentTypeError("must be a positive whole number")
+    return number
+
+
 def add_workspace_option(command: argparse.ArgumentParser) -> None:
     command.add_argument(
         "--workspace", type=Path, default=Path(), help="default: the current folder"
@@ -152,6 +177,21 @@ def validate_command(folder: Path) -> int:
         print(error, file=sys.stderr)
         return 1
     print(f"No problems found: {folder}")
+    return 0
+
+
+def stats_command(folder: Path, number: int) -> int:
+    """The settings and the candidate profile may be broken: the history does not depend on them."""
+    try:
+        check_is_workspace(folder)
+    except WorkspaceError as error:
+        print(error, file=sys.stderr)
+        return 2
+    runs = []
+    if (folder / DB_FILE).is_file():
+        with open_store(folder / DB_FILE) as store:
+            runs = store.runs()[-number:]
+    print(render_stats(runs))
     return 0
 
 

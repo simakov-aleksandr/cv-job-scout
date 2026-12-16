@@ -18,6 +18,7 @@ PROFILE_FILE = "profile.toml"
 SOURCES_FILE = "sources.toml"
 RESUMES_DIR = "resumes"
 ENV_FILE = ".env"
+DB_FILE = Path("data", "cv-job-scout.db")
 LOG_FILE = Path("logs", "cv-job-scout.log")
 TEMPLATES = (SETTINGS_FILE, PROFILE_FILE, SOURCES_FILE)
 
@@ -40,7 +41,7 @@ class Workspace:
 
     @property
     def db_path(self) -> Path:
-        return self.folder / "data" / "cv-job-scout.db"
+        return self.folder / DB_FILE
 
     @property
     def lock_path(self) -> Path:

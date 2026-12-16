@@ -38,6 +38,8 @@ class ServiceBlock:
     limit_reason: str | None
     # How many vacancies the run left in the queue: over the cap, of a failed batch or after the limit.
     waiting: int
+    # How the run is unlike the ones before it.
+    alerts: Sequence[str]
 
     def lines(self) -> list[str]:
         lines = [f"Source failed: {failure}" for failure in self.failed_sources]
@@ -54,29 +56,46 @@ class ServiceBlock:
             lines.append(f"Model calls stopped: {self.limit_reason}")
         if self.waiting:
             lines.append(f"Waiting for the next run: {self.waiting}")
+        lines += [f"Alert: {alert}" for alert in self.alerts]
         return lines
 
 
-def build_digest(
-    scored: Sequence[ScoredVacancy],
-    reviewed: int,
-    service: ServiceBlock,
-    settings: DigestSettings,
-) -> Digest:
-    """`reviewed` is how many vacancies the models looked at, dropped by triage or scored."""
+@dataclass(frozen=True)
+class Selection:
+    """Which of the scored vacancies the digest lists, best first."""
+
+    listed: Sequence[ScoredVacancy]
+    # Reached the threshold, but did not fit in.
+    not_shown: int
+    below_threshold: int
+
+
+def select(scored: Sequence[ScoredVacancy], settings: DigestSettings) -> Selection:
     matches = sorted(
         (item for item in scored if item.result.score >= settings.threshold),
         key=lambda item: item.result.score,
         reverse=True,
     )
     listed = matches[: settings.max_items]
+    return Selection(
+        listed, len(matches) - len(listed), below_threshold=len(scored) - len(matches)
+    )
+
+
+def build_digest(
+    selection: Selection,
+    reviewed: int,
+    service: ServiceBlock,
+) -> Digest:
+    """`reviewed` is how many vacancies the models looked at, dropped by triage or scored."""
+    listed = selection.listed
     counts = [
-        (len(matches) - len(listed), "not shown"),
-        (len(scored) - len(matches), "below threshold"),
+        (selection.not_shown, "not shown"),
+        (selection.below_threshold, "below threshold"),
     ]
     rest = "\n".join(f"{count} more {what}" for count, what in counts if count)
     footer = [rest] if rest else []
-    if not matches:
+    if not listed:
         footer = [f"No new matches ({reviewed} reviewed)"]
     lines = service.lines()
     text = [item_text(item, MARKDOWN) for item in listed] + footer

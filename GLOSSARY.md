@@ -73,5 +73,5 @@ One pass of the whole pipeline, scheduled or manual, from collecting vacancies t
 _Avoid_: job, execution, iteration
 
 **Digest**:
-One Telegram message per run with the vacancies that fit, each with its score, recommended resume and short rationale. It is also archived as Markdown. Warnings about failed sources and metric drops are gathered in a service block at the end.
+One Telegram message per run with the vacancies that fit, each with its score, recommended resume and short rationale. It is also archived as Markdown. Warnings about failed sources and runs unlike the ones before are gathered in a service block at the end.
 _Avoid_: report, newsletter, notification

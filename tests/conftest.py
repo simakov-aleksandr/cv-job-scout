@@ -9,10 +9,11 @@ from typing import Any
 import httpx
 import pytest
 
-from cv_job_scout.evaluator import EvaluationError, ModelCall, Stage
+from cv_job_scout.evaluator import EvaluationError, ModelAnswer, ModelCall, Stage
 from cv_job_scout.models import Run, Vacancy
 from cv_job_scout.pipeline import RunResult, run
 from cv_job_scout.store import open_store
+from cv_job_scout.usage import ModelUsage
 from cv_job_scout.workspace import load_workspace
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -159,6 +160,7 @@ class FakeEvaluator:
     `posts` are the vacancies found in a post, by the post's key, none unless told otherwise.
     `decisions` are what triage says about a vacancy's possible duplicates, "different" unless told otherwise.
     `failing` stages raise as a broken `claude` does. `distort` changes an answer before it is returned.
+    `tokens` is how many input tokens every call that gives an answer spends, see `model_usage`.
     """
 
     posts: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
@@ -169,18 +171,20 @@ class FakeEvaluator:
     distort: Callable[[ModelCall, dict[str, Any]], object] = lambda _call, answer: (
         answer
     )
+    tokens: int = 0
     calls: list[ModelCall] = field(default_factory=list)
 
-    def evaluate(self, call: ModelCall) -> object:
+    def evaluate(self, call: ModelCall) -> ModelAnswer:
         self.calls.append(call)
         if call.stage in self.failing:
             raise EvaluationError("claude is down")
         result = {"posts": self.parse, "triage": self.triage, "score": self.score}[
             call.stage
         ]
-        return self.distort(
+        output = self.distort(
             call, {"results": [result(item) for item in batch_items(call)]}
         )
+        return ModelAnswer(output, (model_usage(call.model, self.tokens),))
 
     def parse(self, post: dict[str, Any]) -> dict[str, object]:
         unstated = dict.fromkeys(
@@ -237,6 +241,17 @@ class FakeEvaluator:
             if call.stage == "triage"
             for vacancy in batch_items(call)
         }
+
+
+def model_usage(model: str, tokens: int) -> ModelUsage:
+    """Ten times `tokens` in all, with a different share of each kind."""
+    return ModelUsage(
+        model=model,
+        input_tokens=tokens,
+        output_tokens=2 * tokens,
+        cache_read_tokens=3 * tokens,
+        cache_creation_tokens=4 * tokens,
+    )
 
 
 def batch_items(call: ModelCall) -> list[dict[str, Any]]:
