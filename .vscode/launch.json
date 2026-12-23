@@ -1,0 +1,44 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "init",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "cv_job_scout",
+      "args": [
+        "init",
+        "${workspaceFolder}/.scratch/workspace"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "validate",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "cv_job_scout",
+      "args": [
+        "validate",
+        "--workspace",
+        "${workspaceFolder}/.scratch/workspace"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "run --no-send",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "cv_job_scout",
+      "args": [
+        "run",
+        "--no-send",
+        "--workspace",
+        "${workspaceFolder}/.scratch/workspace"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}

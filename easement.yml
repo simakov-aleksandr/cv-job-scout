@@ -3,6 +3,8 @@
 version: 1
 
 components:
+  # `python -m cv_job_scout`
+  main: { in: src/cv_job_scout/__main__.py }
   cli: { in: src/cv_job_scout/cli.py }
   pipeline: { in: src/cv_job_scout/pipeline.py }
   rescore: { in: src/cv_job_scout/rescore.py }
@@ -58,6 +60,8 @@ components:
   validation: { in: src/cv_job_scout/validation.py }
 
 rules:
+  main:
+    may_depend_on: [cli]
   cli:
     may_depend_on: [pipeline, rescore, lock, evaluator, metrics, store, telegram, adding, schedule, workspace]
   pipeline:

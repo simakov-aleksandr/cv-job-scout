@@ -235,6 +235,8 @@ Setup looks companies up in the [StoreSignal ATS job boards directory](https://h
 
 Report bugs and suggest features in [GitHub Issues](https://github.com/simakov-aleksandr/cv-job-scout/issues). To work on the code, install [mise](https://mise.jdx.dev/), then run `mise install` and `npm ci`. `mise run check` must pass.
 
+The repository has run configurations for PyCharm (`.run/`) and VS Code (`.vscode/launch.json`). They use a workspace in `.scratch/workspace`, which git ignores. Run `init` once, fill in the files it creates, check them with `validate`, then start `run --no-send`. It calls Claude for real, but sends nothing to Telegram.
+
 ## License
 
 [MIT](LICENSE)
