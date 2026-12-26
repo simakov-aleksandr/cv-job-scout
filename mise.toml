@@ -1,6 +1,7 @@
 # 2026.12.2 fixes npm provenance and GitHub attestation checks in the Homebrew build on macOS:
 # https://github.com/jdx/mise/issues/16409
-min_version = "2026.12.2"
+# 2026.12.11 is the first version that knows arbitre by its short name.
+min_version = "2026.12.11"
 
 [tools]
 python = "3.15.3"
@@ -14,7 +15,7 @@ osv-scanner = "2.8.0"
 lefthook = "2.3.3"
 typos = "1.53.0"
 rumdl = "0.4.2"
-jactionlint = "2.7.2"
+arbitre = "3.0.0"
 
 [hooks]
 # Installs the git hooks from lefthook.yml.
