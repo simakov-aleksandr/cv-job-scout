@@ -6,3 +6,5 @@ extend-exclude = [
 [default.extend-words]
 # A company name, not a misspelling of "seize".
 seez = "seez"
+# The name of the GitHub Actions linter, not a misspelling of "arbiter".
+arbitre = "arbitre"

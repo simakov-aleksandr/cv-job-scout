@@ -1,6 +1,7 @@
 # 2026.12.2 fixes npm provenance and GitHub attestation checks in the Homebrew build on macOS:
 # https://github.com/jdx/mise/issues/16409
-min_version = "2026.12.2"
+# 2026.12.11 is the first version that knows arbitre by its short name.
+min_version = "2026.12.11"
 
 [tools]
 python = "3.14.11"
