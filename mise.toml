@@ -15,7 +15,7 @@ osv-scanner = "2.8.0"
 lefthook = "2.3.3"
 typos = "1.53.0"
 rumdl = "0.4.2"
-arbitre = "3.0.0"
+arbitre = "3.1.0"
 
 [hooks]
 # Installs the git hooks from lefthook.yml.
