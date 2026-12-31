@@ -14,7 +14,7 @@ osv-scanner = "2.8.0"
 "github:agent-sh/agnix" = "0.66.2"
 lefthook = "2.3.3"
 typos = "1.53.0"
-rumdl = "0.4.2"
+rumdl = "0.4.4"
 arbitre = "3.1.0"
 
 [hooks]
